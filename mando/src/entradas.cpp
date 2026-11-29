@@ -56,10 +56,13 @@ static void calibrar_centro()
     centro_y = sy / N_CENTRO;
 }
 
+// El joystick esta montado girado 90 grados. El potenciometro de PIN_X da
+// arriba y abajo, y el de PIN_Y da izquierda y derecha. Por eso se cruzan
+// aqui, y el resto del firmware ya ve x a la derecha e y adelante.
 static void leer_joystick(int8_t *x, int8_t *y)
 {
-    *x = eje(analogRead(PIN_X), centro_x, inv_x);
-    *y = eje(analogRead(PIN_Y), centro_y, inv_y);
+    *x = eje(analogRead(PIN_Y), centro_y, inv_x);
+    *y = eje(analogRead(PIN_X), centro_x, inv_y);
 }
 
 void entradas_init()

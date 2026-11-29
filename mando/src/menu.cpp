@@ -17,7 +17,7 @@ uint8_t menu_item()
     return item;
 }
 
-// Joystick. Y mueve el cursor, X ajusta el valor.
+// Joystick. Y mueve el cursor, X ajusta el valor o ejecuta con derecha.
 // Botones. UP pasa a la siguiente opcion, DOWN hace lo mismo que X a la
 // derecha, y en los valores numericos da la vuelta al llegar al maximo.
 // Las acciones (robot, buscar, calibrar, OTA) solo actuan en el flanco.

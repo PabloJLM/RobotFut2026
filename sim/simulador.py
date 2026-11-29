@@ -81,10 +81,11 @@ class Simulador(ShowBase):
         self.pausa = False
         self.v_prev = Vec3(0)
 
-        self.camara = Camara(self, cfg)
+        self.camara = Camara(self, cfg, args.vista)
         self.hud = Hud(self)
         self.accept('escape', self.salir)
         self.accept('p', self.alternar_pausa)
+        self.accept('e', self.hud.alternar)
         self.accept('r', self.reset_posiciones)
         self.accept('n', self.partido.reiniciar)
         if args.teclado:
@@ -186,7 +187,7 @@ class Simulador(ShowBase):
 
         self.jugador.actualizar_visual()
         self.rival.actualizar_visual()
-        self.camara.actualizar()
+        self.camara.actualizar(self.partido.lado_j)
         self.actualizar_hud()
         return task.cont
 
@@ -220,10 +221,11 @@ class Simulador(ShowBase):
             lineas.append('modo teclado')
             logs = ''
         aviso = 'PAUSA' if self.pausa else self.partido.aviso
-        ayuda = 'V vista   P pausa   R saque   N partido nuevo   Esc salir'
+        ayuda = 'E estadisticas   V vista   P pausa   R saque   N partido nuevo   Esc salir'
         if self.args.teclado:
             ayuda = 'Flechas o WASD mover   Espacio golpe   C calibrar\n' + ayuda
-        self.hud.poner('\n'.join(lineas), self.partido.texto(), aviso, logs, ayuda)
+        self.hud.poner('\n'.join(lineas), self.partido.texto(), aviso, logs, ayuda,
+                       ClockObject.getGlobalClock().getAverageFrameRate())
 
 
 def main():
@@ -232,6 +234,8 @@ def main():
     ap.add_argument('--baud', type=int, default=None)
     ap.add_argument('--teclado', action='store_true', help='modo sin serial')
     ap.add_argument('--config', default=os.path.join(AQUI, 'config.yaml'))
+    ap.add_argument('--vista', choices=('orbital', 'planta'), default='orbital',
+                    help='vista inicial, la tecla V alterna')
     ap.add_argument('--sin-ia', action='store_true', help='rival quieto')
     ap.add_argument('--ver-logs', action='store_true', help='imprime en consola los logs # del robot')
     args = ap.parse_args()

@@ -48,6 +48,7 @@ def pedir_opciones(args):
     puerto = tk.StringVar()
     baud = tk.StringVar()
     config = tk.StringVar(value=args.config)
+    vista = tk.StringVar(value=args.vista)
     con_ia = tk.BooleanVar(value=True)
     ver_logs = tk.BooleanVar(value=False)
     asist = tk.BooleanVar(value=True)
@@ -93,11 +94,17 @@ def pedir_opciones(args):
             baud_de_config()
     ttk.Button(marco, text='Buscar', command=buscar).grid(row=3, column=2, padx=(6, 0))
 
-    ttk.Checkbutton(marco, text='Rival con IA', variable=con_ia).grid(row=4, column=1, sticky='w')
+    ttk.Label(marco, text='Vista').grid(row=4, column=0, sticky='w', pady=4)
+    fila_vista = ttk.Frame(marco)
+    fila_vista.grid(row=4, column=1, columnspan=2, sticky='w')
+    for txt, val in (('3D orbital', 'orbital'), ('Planta desde arriba', 'planta')):
+        ttk.Radiobutton(fila_vista, text=txt, variable=vista, value=val).pack(side='left', padx=(0, 10))
+
+    ttk.Checkbutton(marco, text='Rival con IA', variable=con_ia).grid(row=5, column=1, sticky='w')
     chk_logs = ttk.Checkbutton(marco, text='Ver logs del robot en consola', variable=ver_logs)
-    chk_logs.grid(row=5, column=1, sticky='w')
+    chk_logs.grid(row=6, column=1, sticky='w')
     chk_asist = ttk.Checkbutton(marco, text='Asistencia de rumbo en la PCB falsa', variable=asist)
-    chk_asist.grid(row=6, column=1, sticky='w')
+    chk_asist.grid(row=7, column=1, sticky='w')
 
     def actualizar_estado():
         m = modo.get()
@@ -130,13 +137,14 @@ def pedir_opciones(args):
             messagebox.showerror('Config', 'No existe el archivo de configuración.')
             return
         args.config = config.get()
+        args.vista = vista.get()
         args.sin_ia = not con_ia.get()
         args.ver_logs = ver_logs.get()
         ok['valor'] = True
         raiz.destroy()
 
     botones = ttk.Frame(marco)
-    botones.grid(row=7, column=0, columnspan=3, pady=(12, 0), sticky='e')
+    botones.grid(row=8, column=0, columnspan=3, pady=(12, 0), sticky='e')
     ttk.Button(botones, text='Salir', command=raiz.destroy).pack(side='right')
     ttk.Button(botones, text='Iniciar', command=iniciar).pack(side='right', padx=6)
     raiz.bind('<Return>', lambda e: iniciar())

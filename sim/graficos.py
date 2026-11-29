@@ -2,7 +2,8 @@
 import math
 
 from panda3d.core import (GeomVertexFormat, GeomVertexData, GeomVertexWriter, GeomTriangles,
-                          Geom, GeomNode, NodePath, LineSegs, TextNode, Point3)
+                          Geom, GeomNode, NodePath, LineSegs, TextNode, Point3,
+                          OrthographicLens)
 from direct.gui.OnscreenText import OnscreenText
 
 
@@ -149,31 +150,42 @@ def modelo_robot(np, robot, cfg, color):
 
 
 class Camara:
-    """Cámara orbital con el ratón y vista cenital. Tecla V alterna."""
+    """Vista orbital en perspectiva y vista en planta ortogonal desde arriba. Tecla V alterna."""
 
-    def __init__(self, base, cfg):
+    def __init__(self, base, cfg, vista='orbital'):
         self.base = base
         self.h = -90.0
         self.p = 40.0
         self.d = 2.0
-        self.cenital = False
+        self.planta = vista == 'planta'
+        self.k_planta = 1.0      # zoom de la planta
         self.arrastre = None
         c = cfg['cancha']
-        self.z_cenital = (c['largo'] / 2 + c['porteria_fondo'] + 0.15) / math.tan(math.radians(25))
-        base.camLens.setFov(50)
-        base.camLens.setNearFar(0.01, 50)
+        # Área que debe caber en la planta, cancha con porterías y un margen
+        self.ancho_planta = c['largo'] + 2 * c['porteria_fondo'] + 0.4  # margen para el marcador
+        self.alto_planta = c['ancho'] + 0.2
+        self.lente_persp = base.camLens
+        self.lente_persp.setFov(50)
+        self.lente_persp.setNearFar(0.01, 50)
+        self.lente_orto = OrthographicLens()
+        self.lente_orto.setNearFar(0.01, 10)
+        self._poner_lente()
         base.accept('v', self.alternar)
         base.accept('wheel_up', self.zoom, [0.9])
         base.accept('wheel_down', self.zoom, [1.1])
         base.accept('mouse1', self.iniciar)
         base.accept('mouse1-up', self.soltar)
 
+    def _poner_lente(self):
+        self.base.cam.node().setLens(self.lente_orto if self.planta else self.lente_persp)
+
     def alternar(self):
-        self.cenital = not self.cenital
+        self.planta = not self.planta
+        self._poner_lente()
 
     def zoom(self, k):
-        if self.cenital:
-            self.z_cenital = min(8, max(0.5, self.z_cenital * k))
+        if self.planta:
+            self.k_planta = min(3, max(0.3, self.k_planta * k))
         else:
             self.d = min(8, max(0.3, self.d * k))
 
@@ -185,38 +197,54 @@ class Camara:
     def soltar(self):
         self.arrastre = None
 
-    def actualizar(self):
+    def actualizar(self, lado_j=-1):
+        """lado_j es el lado de la cancha que defiende el jugador, -1 en X negativa."""
         cam = self.base.camera
         mw = self.base.mouseWatcherNode
+        if self.planta:
+            # Cancha vertical con la portería propia abajo, el jugador ataca hacia arriba.
+            # La película sigue la proporción de la ventana para que la cancha no se deforme.
+            a = self.base.getAspectRatio() or 1.0
+            w = max(self.alto_planta, self.ancho_planta * a) * self.k_planta
+            self.lente_orto.setFilmSize(w, w / a)
+            cam.setPos(0, 0, 3)
+            cam.setHpr(90 * lado_j, -90, 0)
+            return
         if self.arrastre and mw.hasMouse():
             mx, my = mw.getMouseX(), mw.getMouseY()
             self.h -= (mx - self.arrastre[0]) * 120
             self.p = min(89, max(5, self.p - (my - self.arrastre[1]) * 80))
             self.arrastre = (mx, my)
-        if self.cenital:
-            cam.setPos(0, 0, self.z_cenital)
-            cam.setHpr(0, -90, 0)
-        else:
-            h, p = math.radians(self.h), math.radians(self.p)
-            cam.setPos(self.d * math.cos(p) * math.cos(h), self.d * math.cos(p) * math.sin(h),
-                       self.d * math.sin(p))
-            cam.lookAt(Point3(0, 0, 0))
+        h, p = math.radians(self.h), math.radians(self.p)
+        cam.setPos(self.d * math.cos(p) * math.cos(h), self.d * math.cos(p) * math.sin(h),
+                   self.d * math.sin(p))
+        cam.lookAt(Point3(0, 0, 0))
 
 
 class Hud:
+    """Marcador, avisos y fps siempre visibles. Estadísticas y logs solo si se piden con E."""
+
     def __init__(self, base):
+        self.ver_stats = False
         kw = dict(fg=(1, 1, 1, 1), shadow=(0, 0, 0, 0.8), mayChange=True, parent=base.a2dTopLeft)
         self.izq = OnscreenText(text='', pos=(0.05, -0.08), scale=0.045, align=TextNode.ALeft, **kw)
         kw['parent'] = base.a2dTopCenter
         self.centro = OnscreenText(text='', pos=(0, -0.1), scale=0.075, align=TextNode.ACenter, **kw)
         self.aviso = OnscreenText(text='', pos=(0, -0.2), scale=0.06, align=TextNode.ACenter, **kw)
+        kw['parent'] = base.a2dTopRight
+        self.fps = OnscreenText(text='', pos=(-0.05, -0.08), scale=0.045, align=TextNode.ARight, **kw)
         kw['parent'] = base.a2dBottomLeft
         self.logs = OnscreenText(text='', pos=(0.05, 0.3), scale=0.038, align=TextNode.ALeft, **kw)
         kw['parent'] = base.a2dBottomRight
         self.ayuda = OnscreenText(text='', pos=(-0.05, 0.05), scale=0.035, align=TextNode.ARight, **kw)
 
-    def poner(self, izq, centro, aviso, logs, ayuda):
+    def alternar(self):
+        self.ver_stats = not self.ver_stats
+
+    def poner(self, izq, centro, aviso, logs, ayuda, fps):
+        if not self.ver_stats:
+            izq = logs = ''
         for obj, txt in ((self.izq, izq), (self.centro, centro), (self.aviso, aviso),
-                         (self.logs, logs), (self.ayuda, ayuda)):
+                         (self.logs, logs), (self.ayuda, ayuda), (self.fps, '%.0f fps' % fps)):
             if obj.getText() != txt:
                 obj.setText(txt)

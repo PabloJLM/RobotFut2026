@@ -1,6 +1,6 @@
 // Visor de depuracion de la IMU por el USB del ST-Link (USART2 de la L432KC).
-// Uso   visor COM5
-// Teclas   C calibra (manda 0x43), ESC sale.
+// Uso   visor [COM5]. Al abrir muestra los ajustes de puerto y colores, el argumento solo preselecciona.
+// Teclas   en ajustes ENTER inicia. En el visor C calibra (manda 0x43), ESC sale.
 //
 // Ejes. El robot usa X adelante, Y izquierda, Z arriba, yaw positivo antihorario.
 // raylib usa Y arriba, asi que robot X va a X, robot Z va a Y y robot Y va a -Z.
@@ -19,6 +19,98 @@
 
 static float hist_gz[N_HIST], hist_yaw[N_HIST];
 static int   i_hist = 0;
+
+// Paletas de la pantalla de ajustes
+#define N_FONDOS  5
+#define N_COLORES 8
+static const Color fondos[N_FONDOS] = {
+    { 24, 24, 28, 255 }, { 0, 0, 0, 255 }, { 50, 50, 55, 255 }, { 16, 24, 48, 255 }, { 16, 36, 24, 255 }
+};
+static const Color colores[N_COLORES] = {
+    { 70, 110, 160, 255 }, { 200, 50, 50, 255 }, { 50, 160, 70, 255 }, { 230, 200, 40, 255 },
+    { 255, 140, 0, 255 },  { 140, 70, 180, 255 }, { 130, 130, 130, 255 }, { 240, 240, 240, 255 }
+};
+static int i_fondo = 0, i_robot = 0, i_frente = 4;
+
+static char puertos[32][16];
+static int  n_puertos = 0, i_puerto = -1;
+
+// Boton de texto, devuelve 1 al hacer clic
+static int boton(Rectangle r, const char *txt, int marcado)
+{
+    int encima = CheckCollisionPointRec(GetMousePosition(), r);
+    DrawRectangleRec(r, marcado ? (Color){ 60, 120, 200, 255 } : encima ? (Color){ 70, 70, 80, 255 } : (Color){ 45, 45, 52, 255 });
+    DrawRectangleLinesEx(r, 1, GRAY);
+    int w = MeasureText(txt, 20);
+    DrawText(txt, (int)(r.x + (r.width - w) / 2), (int)(r.y + (r.height - 20) / 2), 20, RAYWHITE);
+    return encima && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+}
+
+// Fila de muestras de color, devuelve el indice elegido
+static int fila_colores(int x, int y, const Color *pal, int n, int elegido)
+{
+    for (int k = 0; k < n; k++) {
+        Rectangle r = { (float)(x + k * 50), (float)y, 40, 40 };
+        DrawRectangleRec(r, pal[k]);
+        DrawRectangleLinesEx(r, k == elegido ? 3 : 1, k == elegido ? RAYWHITE : GRAY);
+        if (CheckCollisionPointRec(GetMousePosition(), r) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+            elegido = k;
+    }
+    return elegido;
+}
+
+static void listar_puertos(const char *previo)
+{
+    n_puertos = serie_listar(puertos, 32);
+    i_puerto = (n_puertos > 0) ? 0 : -1;
+    for (int k = 0; k < n_puertos; k++)
+        if (previo && TextIsEqual(puertos[k], previo)) i_puerto = k;
+}
+
+// Pantalla de ajustes antes de iniciar. Devuelve 0 si cerraron la ventana.
+static int ajustes(void)
+{
+    while (!WindowShouldClose()) {
+        int x = 40, y = 30;
+        BeginDrawing();
+        ClearBackground(fondos[i_fondo]);
+        DrawText("Ajustes del visor", x, y, 30, RAYWHITE); y += 60;
+
+        DrawText("Puerto", x, y, 22, RAYWHITE);
+        if (boton((Rectangle){ (float)x + 120, (float)y - 4, 130, 30 }, "Actualizar", 0))
+            listar_puertos(i_puerto >= 0 ? puertos[i_puerto] : NULL);
+        y += 40;
+        if (n_puertos == 0) {
+            DrawText("No hay puertos COM, conecta la placa y actualiza", x, y, 20, YELLOW);
+        }
+        for (int k = 0; k < n_puertos; k++) {
+            Rectangle r = { (float)(x + (k % 8) * 110), (float)(y + (k / 8) * 40), 100, 32 };
+            if (boton(r, puertos[k], k == i_puerto)) i_puerto = k;
+        }
+        y += 40 * ((n_puertos + 7) / 8 > 0 ? (n_puertos + 7) / 8 : 1) + 30;
+
+        DrawText("Fondo", x, y, 22, RAYWHITE); y += 30;
+        i_fondo = fila_colores(x, y, fondos, N_FONDOS, i_fondo); y += 70;
+        DrawText("Robot", x, y, 22, RAYWHITE); y += 30;
+        i_robot = fila_colores(x, y, colores, N_COLORES, i_robot); y += 70;
+        DrawText("Frente", x, y, 22, RAYWHITE); y += 30;
+        i_frente = fila_colores(x, y, colores, N_COLORES, i_frente); y += 70;
+
+        // Vista previa del robot desde arriba
+        int px = 520, py = y - 230;
+        DrawRectangle(px, py, 120, 120, colores[i_robot]);
+        DrawRectangleLines(px, py, 120, 120, RAYWHITE);
+        DrawRectangle(px + 124, py + 36, 12, 48, colores[i_frente]);
+
+        int listo = i_puerto >= 0;
+        int iniciar = boton((Rectangle){ (float)x, (float)y, 160, 40 }, "Iniciar", 0) || IsKeyPressed(KEY_ENTER);
+        if (!listo) DrawText("Elige un puerto", x + 180, y + 10, 20, YELLOW);
+        EndDrawing();
+
+        if (iniciar && listo) return 1;
+    }
+    return 0;
+}
 
 static float asin_seguro(float v)
 {
@@ -44,11 +136,15 @@ static void graficar(float *h, int x, int y, int w, int alto, float esc, Color c
 
 int main(int argc, char **argv)
 {
-    const char *puerto = (argc > 1) ? argv[1] : "COM3";
-
     SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_WINDOW_RESIZABLE);
     InitWindow(ANCHO, ALTO, "Visor IMU robofut");
     SetTargetFPS(60);
+    SetExitKey(KEY_NULL);   // ESC no cierra en ajustes
+
+    listar_puertos(argc > 1 ? argv[1] : NULL);
+    if (!ajustes()) { CloseWindow(); return 0; }
+    const char *puerto = puertos[i_puerto];
+    SetExitKey(KEY_ESCAPE);
 
     Camera3D cam = {0};
     cam.position = (Vector3){ 35.0f, 30.0f, 35.0f };
@@ -104,7 +200,7 @@ int main(int argc, char **argv)
         float pitch = asin_seguro(-t.ax / 1000.0f);   // ax = -g sin(pitch), nariz abajo positivo
 
         BeginDrawing();
-        ClearBackground((Color){ 24, 24, 28, 255 });
+        ClearBackground(fondos[i_fondo]);
 
         BeginMode3D(cam);
         DrawGrid(20, 5.0f);
@@ -116,10 +212,10 @@ int main(int argc, char **argv)
             rlRotatef(yaw, 0, 1, 0);       // yaw sobre Z del robot
             rlRotatef(pitch, 0, 0, -1);    // pitch sobre Y del robot
             rlRotatef(roll, 1, 0, 0);      // roll sobre X del robot
-            DrawCube((Vector3){0, 3, 0}, 20, 6, 20, (Color){ 70, 110, 160, 255 });
+            DrawCube((Vector3){0, 3, 0}, 20, 6, 20, colores[i_robot]);
             DrawCubeWires((Vector3){0, 3, 0}, 20, 6, 20, RAYWHITE);
-            DrawCube((Vector3){11, 3, 0}, 2, 4, 8, ORANGE);            // frente, +X
-            DrawLine3D((Vector3){0, 6.1f, 0}, (Vector3){16, 6.1f, 0}, ORANGE);
+            DrawCube((Vector3){11, 3, 0}, 2, 4, 8, colores[i_frente]);            // frente, +X
+            DrawLine3D((Vector3){0, 6.1f, 0}, (Vector3){16, 6.1f, 0}, colores[i_frente]);
         rlPopMatrix();
         EndMode3D();
 

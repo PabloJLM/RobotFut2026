@@ -8,5 +8,6 @@ void serie_cerrar(void);
 int  serie_abierto(void);
 int  serie_leer(uint8_t *buf, int max);          // bytes leidos, sin bloquear, -1 si se perdio el puerto
 int  serie_escribir(const uint8_t *buf, int n);  // bytes escritos o -1
+int  serie_listar(char nombres[][16], int max);  // cuantos COM hay, nombres como "COM5"
 
 #endif

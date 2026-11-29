@@ -7,6 +7,6 @@ where gcc >nul 2>nul || set PATH=%USERPROFILE%\tools\w64devkit\bin;%PATH%
 
 gcc -O2 -Wall -std=c99 -I..\include -I"%RAYLIB%\include" ^
     visor.c serie.c trama.c ..\src\crc8.c ^
-    -o visor.exe -L"%RAYLIB%\lib" -lraylib -lopengl32 -lgdi32 -lwinmm
+    -o visor.exe -L"%RAYLIB%\lib" -lraylib -lopengl32 -lgdi32 -lwinmm -ladvapi32
 if errorlevel 1 exit /b 1
 echo Listo, visor.exe

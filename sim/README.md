@@ -17,7 +17,7 @@ Lo más simple es correr el archivo sin argumentos, o darle doble clic.
 py simulador.py
 ```
 
-Se abre una ventana de inicio para elegir el modo, PCB por USB, PCB falsa o teclado, el puerto de una lista, los baudios, la vista inicial y las opciones. Con PCB falsa la arranca sola en otra consola y la cierra al salir.
+Se abre una ventana de inicio para elegir el modo, PCB por USB, PCB falsa o teclado, el puerto de una lista, los baudios, la vista inicial, partido o modo libre y las opciones. Con PCB falsa la arranca sola en otra consola y la cierra al salir.
 
 También se puede llamar con argumentos y entonces no aparece la ventana.
 
@@ -45,9 +45,13 @@ Solo teclado, sin serial.
 py simulador.py --teclado
 ```
 
-Opciones. `--baud` cambia los 115200 por defecto, `--vista planta` arranca con la vista desde arriba, `--sin-ia` deja quieto al rival, `--ver-logs` imprime en consola las líneas # del robot, `--config` usa otro archivo de parámetros.
+Opciones. `--baud` cambia los 115200 por defecto, `--vista planta` arranca con la vista desde arriba, `--libre` abre el modo libre, `--sin-ia` deja quieto al rival, `--ver-logs` imprime en consola las líneas # del robot, `--config` usa otro archivo de parámetros.
 
 Teclas. E muestra u oculta las estadísticas y los logs del robot, ocultas al arrancar. El contador de fps está siempre arriba a la derecha. V alterna la vista 3D orbital y la planta ortogonal desde arriba, que deja la cancha vertical con la portería propia abajo y gira en el medio tiempo, arrastrar con el botón izquierdo gira la orbital, la rueda acerca o aleja, P pausa, R saque al centro, N partido nuevo, Esc sale. En modo teclado, flechas o WASD mueven, Espacio golpea y C calibra la IMU.
+
+## Modo libre
+
+Para aprender a manejar y practicar tiros. No hay rival ni reloj, solo la portería de enfrente. La barrera de la cancha no está, la pared va en el borde del mapa, de libre_largo por libre_ancho en config.yaml, 4 por 2.5 m por defecto. Las dos vistas muestran el mapa completo. Cuenta los goles y tras cada gol el balón vuelve al centro con el robot donde quedó. R reinicia posiciones y N pone los goles en cero.
 
 ## Archivos
 

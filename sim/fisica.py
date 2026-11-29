@@ -24,9 +24,12 @@ def envolver(a):
 
 
 class Mundo:
-    """Mundo de Bullet con suelo, barrera y porterías."""
+    """Mundo de Bullet con suelo, barrera y porterías.
 
-    def __init__(self, render, cfg):
+    En modo libre la barrera está en el borde del piso y solo está la portería de X positiva.
+    """
+
+    def __init__(self, render, cfg, libre=False):
         self.cfg = cfg
         c = cfg['cancha']
         self.world = BulletWorld()
@@ -46,24 +49,31 @@ class Mundo:
         gw, gd = c['porteria_ancho'], c['porteria_fondo']
         gris = (0.85, 0.85, 0.88, 1)
 
-        # Barreras largas
-        for s in (-1, 1):
-            self._caja(Point3(0, s * (w / 2 + t / 2), h / 2), (l + 2 * t, t, h), gris)
-        # Barreras de fondo con abertura de portería
-        seg = (w - gw) / 2
-        for sx in (-1, 1):
-            for sy in (-1, 1):
-                self._caja(Point3(sx * (l / 2 + t / 2), sy * (gw / 2 + seg / 2), h / 2),
-                           (t, seg, h), gris)
+        if libre:
+            # Paredes en el borde del piso, lejos de la portería
+            mx, my = c['libre_largo'] / 2, c['libre_ancho'] / 2
+            for s in (-1, 1):
+                self._caja(Point3(0, s * (my + t / 2), h / 2), (2 * mx + 2 * t, t, h), gris)
+                self._caja(Point3(s * (mx + t / 2), 0, h / 2), (t, 2 * my, h), gris)
+        else:
+            # Barreras largas
+            for s in (-1, 1):
+                self._caja(Point3(0, s * (w / 2 + t / 2), h / 2), (l + 2 * t, t, h), gris)
+            # Barreras de fondo con abertura de portería
+            seg = (w - gw) / 2
+            for sx in (-1, 1):
+                for sy in (-1, 1):
+                    self._caja(Point3(sx * (l / 2 + t / 2), sy * (gw / 2 + seg / 2), h / 2),
+                               (t, seg, h), gris)
         # Porterías
-        color_p = {-1: (0.95, 0.8, 0.2, 1), 1: (0.95, 0.8, 0.2, 1)}
-        for sx in (-1, 1):
-            self._caja(Point3(sx * (l / 2 + gd + t / 2), 0, h / 2), (t, gw + 2 * t, h), color_p[sx])
+        amarillo = (0.95, 0.8, 0.2, 1)
+        for sx in ((1,) if libre else (-1, 1)):
+            self._caja(Point3(sx * (l / 2 + gd + t / 2), 0, h / 2), (t, gw + 2 * t, h), amarillo)
             for sy in (-1, 1):
                 self._caja(Point3(sx * (l / 2 + gd / 2), sy * (gw / 2 + t / 2), h / 2),
-                           (gd, t, h), color_p[sx])
+                           (gd, t, h), amarillo)
 
-        graficos.dibujar_cancha(render, c)
+        graficos.dibujar_cancha(render, c, libre)
 
     def _caja(self, centro, tam, color):
         c = self.cfg['cancha']

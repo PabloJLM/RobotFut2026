@@ -87,14 +87,17 @@ def cilindro(r, ancho, color, n=20):
     return _malla('cilindro', verts, tris)
 
 
-def dibujar_cancha(render, c):
+def dibujar_cancha(render, c, libre=False):
     l, w = c['largo'], c['ancho']
     gd, gw = c['porteria_fondo'], c['porteria_ancho']
     t = c['barrera_grueso']
-    # Piso exterior y césped
-    piso = caja(l + 2 * gd + 0.6, w + 0.6, 0.01, (0.25, 0.25, 0.27, 1))
+    # Piso exterior y césped. En libre el piso es grande y la barrera está en su borde.
+    if libre:
+        piso = caja(c['libre_largo'], c['libre_ancho'], 0.01, (0.1, 0.42, 0.14, 1))
+    else:
+        piso = caja(l + 2 * gd + 0.6, w + 0.6, 0.01, (0.25, 0.25, 0.27, 1))
     piso.reparentTo(render)
-    piso.setZ(-0.0051)
+    piso.setZ(-0.008)
     cesped = caja(l + 2 * gd + 2 * t, w, 0.002, (0.13, 0.55, 0.18, 1))
     cesped.reparentTo(render)
     cesped.setZ(-0.0009)
@@ -152,21 +155,26 @@ def modelo_robot(np, robot, cfg, color):
 class Camara:
     """Vista orbital en perspectiva y vista en planta ortogonal desde arriba. Tecla V alterna."""
 
-    def __init__(self, base, cfg, vista='orbital'):
+    def __init__(self, base, cfg, vista='orbital', libre=False):
         self.base = base
         self.h = -90.0
         self.p = 40.0
-        self.d = 2.0
+        self.d = 4.6 if libre else 2.0
         self.planta = vista == 'planta'
         self.k_planta = 1.0      # zoom de la planta
         self.arrastre = None
         c = cfg['cancha']
         # Área que debe caber en la planta, cancha con porterías y un margen
-        self.ancho_planta = c['largo'] + 2 * c['porteria_fondo'] + 0.4  # margen para el marcador
-        self.alto_planta = c['ancho'] + 0.2
+        if libre:
+            # En libre la planta muestra todo el mapa
+            self.ancho_planta = c['libre_largo'] + 0.7
+            self.alto_planta = c['libre_ancho'] + 0.2
+        else:
+            self.ancho_planta = c['largo'] + 2 * c['porteria_fondo'] + 0.4  # margen para el marcador
+            self.alto_planta = c['ancho'] + 0.2
         self.lente_persp = base.camLens
         self.lente_persp.setFov(50)
-        self.lente_persp.setNearFar(0.01, 50)
+        self.lente_persp.setNearFar(0.05, 50)
         self.lente_orto = OrthographicLens()
         self.lente_orto.setNearFar(0.01, 10)
         self._poner_lente()

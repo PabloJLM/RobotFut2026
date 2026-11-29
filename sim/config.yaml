@@ -16,6 +16,8 @@ cancha:
   porteria_fondo: 0.10
   area_largo: 0.25         # solo dibujo
   area_ancho: 0.55         # solo dibujo
+  libre_largo: 4.0         # mapa del modo libre, con pared en su borde, a lo largo de X
+  libre_ancho: 2.5         # a lo largo de Y
   suelo_friccion: 1.0
   suelo_restitucion: 0.5
   barrera_friccion: 0.3

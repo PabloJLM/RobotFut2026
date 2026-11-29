@@ -7,6 +7,7 @@ Uso
   py simulador.py --teclado                         sin serial
 """
 import argparse
+import math
 import os
 import sys
 
@@ -26,7 +27,7 @@ from panda3d.core import (ClockObject, KeyboardButton, AntialiasAttrib, AmbientL
 from fisica import Mundo, Robot, Balon  # noqa: E402
 from imu_sim import ImuSim  # noqa: E402
 from ia import Ia  # noqa: E402
-from partido import Partido  # noqa: E402
+from partido import Partido, Practica  # noqa: E402
 from graficos import Camara, Hud  # noqa: E402
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
@@ -56,15 +57,19 @@ class Simulador(ShowBase):
         self.render.setLight(np_sol)
 
         self.dt_f = 1.0 / cfg['sim']['physics_hz']
-        self.mundo = Mundo(self.render, cfg)
+        self.mundo = Mundo(self.render, cfg, args.libre)
         self.jugador = Robot(self.mundo, cfg, 'jugador', (0.15, 0.35, 0.9, 1))
-        self.rival = Robot(self.mundo, cfg, 'rival', (0.9, 0.2, 0.2, 1))
+        # En modo libre no hay rival
+        self.rival = None if args.libre else Robot(self.mundo, cfg, 'rival', (0.9, 0.2, 0.2, 1))
         self.balon = Balon(self.mundo, cfg)
         self.imu = ImuSim(cfg['imu'])
         self.ia = None
-        if cfg['ia']['activa'] and not args.sin_ia:
+        if self.rival and cfg['ia']['activa'] and not args.sin_ia:
             self.ia = Ia(cfg['ia'], cfg['robot'], cfg['cancha'], self.balon.r)
-        self.partido = Partido(dict(cfg['partido'], largo=cfg['cancha']['largo']))
+        if args.libre:
+            self.partido = Practica(cfg['cancha'])
+        else:
+            self.partido = Partido(dict(cfg['partido'], largo=cfg['cancha']['largo']))
 
         self.enlace = None
         if args.puerto:
@@ -81,7 +86,7 @@ class Simulador(ShowBase):
         self.pausa = False
         self.v_prev = Vec3(0)
 
-        self.camara = Camara(self, cfg, args.vista)
+        self.camara = Camara(self, cfg, args.vista, args.libre)
         self.hud = Hud(self)
         self.accept('escape', self.salir)
         self.accept('p', self.alternar_pausa)
@@ -105,7 +110,8 @@ class Simulador(ShowBase):
         lj = self.partido.lado_j
         x = self.cfg['partido']['x_saque']
         self.jugador.colocar(lj * x, 0, 0 if lj < 0 else 180)
-        self.rival.colocar(-lj * x, 0, 180 if lj < 0 else 0)
+        if self.rival:
+            self.rival.colocar(-lj * x, 0, 180 if lj < 0 else 0)
         self.balon.colocar(0, 0)
         self.v_prev = Vec3(0)
 
@@ -146,10 +152,12 @@ class Simulador(ShowBase):
     # Bucle
     def paso_fisica(self, dt, mv_j):
         self.jugador.paso(dt, *mv_j)
-        self.rival.paso(dt, *self.mv_rival)
+        if self.rival:
+            self.rival.paso(dt, *self.mv_rival)
         self.balon.paso(dt)
         self.jugador.contacto_placa(self.balon)
-        self.rival.contacto_placa(self.balon)
+        if self.rival:
+            self.rival.contacto_placa(self.balon)
         self.mundo.paso(dt)
         v = self.jugador.nodo.getLinearVelocity()
         a = (v - self.v_prev) / dt
@@ -166,6 +174,11 @@ class Simulador(ShowBase):
         if self.partido.pedir_reset:
             self.partido.pedir_reset = False
             self.reset_posiciones()
+        if getattr(self.partido, 'pedir_balon', False):
+            self.partido.pedir_balon = False
+            # El balón vuelve al centro, o a un lado si el robot está ahí
+            px, py = self.jugador.pos()
+            self.balon.colocar(0, 0 if math.hypot(px, py) > 0.2 else (0.3 if py < 0 else -0.3))
 
         if corre and not self.pausa:
             if self.ia:
@@ -186,7 +199,8 @@ class Simulador(ShowBase):
             self.imu.paso(dt, 0.0, 0.0, 0.0, self.jugador.psi())
 
         self.jugador.actualizar_visual()
-        self.rival.actualizar_visual()
+        if self.rival:
+            self.rival.actualizar_visual()
         self.camara.actualizar(self.partido.lado_j)
         self.actualizar_hud()
         return task.cont
@@ -221,7 +235,10 @@ class Simulador(ShowBase):
             lineas.append('modo teclado')
             logs = ''
         aviso = 'PAUSA' if self.pausa else self.partido.aviso
-        ayuda = 'E estadisticas   V vista   P pausa   R saque   N partido nuevo   Esc salir'
+        if self.args.libre:
+            ayuda = 'E estadisticas   V vista   P pausa   R reinicia posiciones   N goles a cero   Esc salir'
+        else:
+            ayuda = 'E estadisticas   V vista   P pausa   R saque   N partido nuevo   Esc salir'
         if self.args.teclado:
             ayuda = 'Flechas o WASD mover   Espacio golpe   C calibrar\n' + ayuda
         self.hud.poner('\n'.join(lineas), self.partido.texto(), aviso, logs, ayuda,
@@ -236,6 +253,8 @@ def main():
     ap.add_argument('--config', default=os.path.join(AQUI, 'config.yaml'))
     ap.add_argument('--vista', choices=('orbital', 'planta'), default='orbital',
                     help='vista inicial, la tecla V alterna')
+    ap.add_argument('--libre', action='store_true',
+                    help='modo libre sin barrera ni rival, con una portería para practicar tiros')
     ap.add_argument('--sin-ia', action='store_true', help='rival quieto')
     ap.add_argument('--ver-logs', action='store_true', help='imprime en consola los logs # del robot')
     args = ap.parse_args()

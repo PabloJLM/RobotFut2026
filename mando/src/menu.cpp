@@ -63,6 +63,9 @@ menu_accion_t menu_actualizar(const entradas_t *e, config_t *c, bool up_corto, b
     case IT_ASIST:
         if (flanco) c->asist = !c->asist;
         break;
+    case IT_CONTROL:
+        if (flanco) c->control = (c->control == CTRL_CANCHA) ? CTRL_RELATIVO : CTRL_CANCHA;
+        break;
     case IT_ROBOT:
         if (flanco && robots_n() > 1) {
             robots_set_activo((robots_activo() + 1) % robots_n());

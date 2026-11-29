@@ -12,6 +12,7 @@ void config_cargar(config_t *c)
     c->asist  = prefs.getUChar("asist", 0);
     c->inv_x  = prefs.getUChar("inv_x", 0);
     c->inv_y  = prefs.getUChar("inv_y", 0);
+    c->control = prefs.getUChar("control", CTRL_RELATIVO);
     prefs.end();
 
     // Por si la NVS trae valores fuera de rango
@@ -20,6 +21,7 @@ void config_cargar(config_t *c)
     c->asist = c->asist ? 1 : 0;
     c->inv_x = c->inv_x ? 1 : 0;
     c->inv_y = c->inv_y ? 1 : 0;
+    c->control = c->control ? CTRL_CANCHA : CTRL_RELATIVO;
 }
 
 void config_guardar(const config_t *c)
@@ -30,5 +32,6 @@ void config_guardar(const config_t *c)
     prefs.putUChar("asist", c->asist);
     prefs.putUChar("inv_x", c->inv_x);
     prefs.putUChar("inv_y", c->inv_y);
+    prefs.putUChar("control", c->control);
     prefs.end();
 }

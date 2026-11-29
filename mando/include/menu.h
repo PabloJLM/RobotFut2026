@@ -6,6 +6,7 @@ enum {
     IT_TKICK,
     IT_NIVEL,
     IT_ASIST,
+    IT_CONTROL,     // relativo al robot o a la cancha
     IT_ROBOT,       // elige entre las MAC guardadas
     IT_BUSCAR,      // busca robots y guarda uno
     IT_CAL,

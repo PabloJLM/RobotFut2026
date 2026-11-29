@@ -98,10 +98,15 @@ void pantalla_juego(bool rf_ok, const pkt_robot_t *r, const config_t *c)
     const int x = 40;
     oled.setCursor(x, FILA(0));
     oled.printf("%s Nivel %u", enlace ? "RF OK" : "RF --", c->nivel + 1);
+    // Asistencia y modo de control. CAN activo, can pedido pero el robot
+    // lo esta aplicando en relativo porque la IMU no esta calibrada.
     oled.setCursor(x, FILA(1));
     if (!c->asist)                              oled.print("Asis off");
     else if (enlace && (r->flags & RF_ASIST))   oled.print("Asis ACT");
-    else                                        oled.print("Asis on");
+    else                                        oled.print("Asis on ");
+    if (c->control != CTRL_CANCHA)              oled.print(" REL");
+    else if (enlace && (r->flags & RF_CANCHA))  oled.print(" CAN");
+    else                                        oled.print(" can");
     oled.setCursor(x, FILA(2));
     oled.printf("K %u ms", c->t_kick);
     oled.setCursor(x, FILA(3));
@@ -126,7 +131,7 @@ void pantalla_menu(uint8_t item, const config_t *c, bool rf_ok, const pkt_robot_
 {
     oled.clearDisplay();
     oled.setCursor(0, FILA(0));
-    oled.printf("MENU %u/%u x%+4d y%+4d", item + 1, IT_N, jx, jy);
+    oled.printf("M%u/%u x%+4d y%+4d", item + 1, IT_N, jx, jy);
 
     uint8_t primero = ventana(item, FILAS_MENU);
     for (uint8_t i = primero; i < IT_N && i < primero + FILAS_MENU; i++) {
@@ -136,6 +141,7 @@ void pantalla_menu(uint8_t item, const config_t *c, bool rf_ok, const pkt_robot_
         case IT_TKICK: oled.printf("T kick  %4u ms", c->t_kick); break;
         case IT_NIVEL: oled.printf("Nivel   %u", c->nivel + 1); break;
         case IT_ASIST: oled.printf("Asist   %s", c->asist ? "ON" : "off"); break;
+        case IT_CONTROL: oled.printf("Control %s", c->control == CTRL_CANCHA ? "cancha" : "relativo"); break;
         case IT_ROBOT: {
             int8_t act = robots_activo();
             if (act < 0) {

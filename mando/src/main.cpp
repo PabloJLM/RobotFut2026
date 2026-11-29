@@ -134,6 +134,7 @@ static void enviar(uint32_t ahora)
     tx.t_kick = cfg.t_kick;
     tx.nivel  = cfg.nivel;
     tx.asist  = cfg.asist;
+    tx.control = cfg.control;
     enlace_enviar(&tx);
 }
 

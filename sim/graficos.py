@@ -243,16 +243,20 @@ class Hud:
         self.fps = OnscreenText(text='', pos=(-0.05, -0.08), scale=0.045, align=TextNode.ARight, **kw)
         kw['parent'] = base.a2dBottomLeft
         self.logs = OnscreenText(text='', pos=(0.05, 0.3), scale=0.038, align=TextNode.ALeft, **kw)
+        kw['parent'] = base.a2dLeftCenter
+        self.mando = OnscreenText(text='', pos=(0.05, 0.12), scale=0.042, align=TextNode.ALeft,
+                                  bg=(0, 0, 0, 0.55), **kw)
         kw['parent'] = base.a2dBottomRight
         self.ayuda = OnscreenText(text='', pos=(-0.05, 0.05), scale=0.035, align=TextNode.ARight, **kw)
 
     def alternar(self):
         self.ver_stats = not self.ver_stats
 
-    def poner(self, izq, centro, aviso, logs, ayuda, fps):
+    def poner(self, izq, centro, aviso, logs, ayuda, fps, mando=''):
         if not self.ver_stats:
             izq = logs = ''
         for obj, txt in ((self.izq, izq), (self.centro, centro), (self.aviso, aviso),
-                         (self.logs, logs), (self.ayuda, ayuda), (self.fps, '%.0f fps' % fps)):
+                         (self.logs, logs), (self.ayuda, ayuda), (self.fps, '%.0f fps' % fps),
+                         (self.mando, mando)):
             if obj.getText() != txt:
                 obj.setText(txt)

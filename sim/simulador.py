@@ -29,6 +29,7 @@ from imu_sim import ImuSim  # noqa: E402
 from ia import Ia  # noqa: E402
 from partido import Partido, Practica  # noqa: E402
 from graficos import Camara, Hud  # noqa: E402
+from mando_virtual import MandoVirtual  # noqa: E402
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 
@@ -79,7 +80,7 @@ class Simulador(ShowBase):
 
         # Estado del jugador para el HUD, mismo formato que la línea S
         self.s = dict(seq=0, mv_l=0, mv_r=0, flags=0, level=0)
-        self.tec_mv = [0.0, 0.0]
+        self.mando = MandoVirtual(cfg['teclado']) if args.teclado else None
         self.mv_rival = (0.0, 0.0)
         self.t_sim = 0.0
         self.acum = 0.0
@@ -93,9 +94,6 @@ class Simulador(ShowBase):
         self.accept('e', self.hud.alternar)
         self.accept('r', self.reset_posiciones)
         self.accept('n', self.partido.reiniciar)
-        if args.teclado:
-            self.accept('space', lambda: self.jugador.pateador.golpe(cfg['teclado']['t_kick_ms']))
-            self.accept('c', self.imu.calibrar)
         self.taskMgr.add(self.tarea, 'simulacion')
 
     def salir(self):
@@ -123,17 +121,17 @@ class Simulador(ShowBase):
             (abajo(KeyboardButton.down()) or abajo(KeyboardButton.asciiKey('s')))
         x = (abajo(KeyboardButton.right()) or abajo(KeyboardButton.asciiKey('d'))) - \
             (abajo(KeyboardButton.left()) or abajo(KeyboardButton.asciiKey('a')))
-        # Misma mezcla que el robot, escalando por el máximo
-        izq, der = y + x, y - x
-        k = max(1.0, abs(izq), abs(der))
-        tc = self.cfg['teclado']
-        sp = (izq / k * tc['nivel'], der / k * tc['nivel'])
-        paso = tc['rampa'] * dt
-        for i in range(2):
-            self.tec_mv[i] += max(-paso, min(paso, sp[i] - self.tec_mv[i]))
-        self.s = dict(seq=0, mv_l=int(self.tec_mv[0]), mv_r=int(self.tec_mv[1]), flags=0b010,
-                      level=tc['nivel'])
-        return self.tec_mv[0], self.tec_mv[1]
+        # J es UP y K es DOWN del mando real
+        up = abajo(KeyboardButton.asciiKey('j'))
+        down = abajo(KeyboardButton.asciiKey('k'))
+        m = self.mando
+        mv_l, mv_r, golpe, cal = m.actualizar(dt, up, down, x * 127, y * 127, self.imu)
+        if golpe:
+            self.jugador.pateador.golpe(golpe)
+        if cal:
+            self.imu.calibrar()
+        self.s = dict(seq=0, mv_l=int(mv_l), mv_r=int(mv_r), flags=m.flags(), level=m.nivel)
+        return mv_l, mv_r
 
     def mando_serial(self):
         while not self.enlace.eventos.empty():
@@ -240,9 +238,11 @@ class Simulador(ShowBase):
         else:
             ayuda = 'E estadisticas   V vista   P pausa   R saque   N partido nuevo   Esc salir'
         if self.args.teclado:
-            ayuda = 'Flechas o WASD mover   Espacio golpe   C calibrar\n' + ayuda
+            ayuda = ('Flechas o WASD joystick   J boton UP golpe   K boton DOWN nivel   '
+                     'J y K juntos 1 s menu\n' + ayuda)
+        mando = self.mando.texto(self.imu) if self.mando else ''
         self.hud.poner('\n'.join(lineas), self.partido.texto(), aviso, logs, ayuda,
-                       ClockObject.getGlobalClock().getAverageFrameRate())
+                       ClockObject.getGlobalClock().getAverageFrameRate(), mando)
 
 
 def main():

@@ -47,7 +47,7 @@ py simulador.py --teclado
 
 Opciones. `--baud` cambia los 115200 por defecto, `--vista planta` arranca con la vista desde arriba, `--libre` abre el modo libre, `--sin-ia` deja quieto al rival, `--ver-logs` imprime en consola las líneas # del robot, `--config` usa otro archivo de parámetros.
 
-Teclas. E muestra u oculta las estadísticas y los logs del robot, ocultas al arrancar. El contador de fps está siempre arriba a la derecha. V alterna la vista 3D orbital y la planta ortogonal desde arriba, que deja la cancha vertical con la portería propia abajo y gira en el medio tiempo, arrastrar con el botón izquierdo gira la orbital, la rueda acerca o aleja, P pausa, R saque al centro, N partido nuevo, Esc sale. En modo teclado, flechas o WASD mueven, Espacio golpea y C calibra la IMU.
+Teclas. E muestra u oculta las estadísticas y los logs del robot, ocultas al arrancar. El contador de fps está siempre arriba a la derecha. V alterna la vista 3D orbital y la planta ortogonal desde arriba, que deja la cancha vertical con la portería propia abajo y gira en el medio tiempo, arrastrar con el botón izquierdo gira la orbital, la rueda acerca o aleja, P pausa, R saque al centro, N partido nuevo, Esc sale. En modo teclado hay un mando virtual con los mismos botones que el real. Flechas o WASD son el joystick, J es UP y K es DOWN. UP da el golpe, DOWN al soltar cambia el nivel de velocidad, y UP con DOWN juntos 1 s entran o salen del menú. En el menú el robot queda quieto, el joystick arriba y abajo mueve el cursor y a los lados ajusta, UP corto pasa a la siguiente opción y DOWN corto la cambia o la ejecuta. Las opciones son t_kick, nivel, asistencia, control relativo o de cancha y calibrar IMU. La mezcla, la rampa, los niveles y el control de cancha copian el firmware del robot, con sus constantes en la sección teclado de config.yaml. Un panel a la izquierda muestra el menú o el estado del mando.
 
 ## Modo libre
 
@@ -59,6 +59,7 @@ Para aprender a manejar y practicar tiros. No hay rival ni reloj, solo la porter
 - lanzador.py, ventana de inicio con tkinter.
 - fisica.py, cancha, balón, robot y yugo.
 - imu_sim.py, IMU simulada y línea I.
+- mando_virtual.py, botones, menú y lógica del robot en modo teclado.
 - enlace.py, serial con la PCB.
 - ia.py, rival.
 - partido.py, marcador, tiempos y tiempo muerto.

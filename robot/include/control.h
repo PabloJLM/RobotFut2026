@@ -8,5 +8,7 @@
 // Mezcla diferencial. x e y en -127 a 127, nivel 0 a N_NIVELES - 1.
 // Deja sp_l y sp_r en -MV_MAX a MV_MAX.
 void mezcla(int8_t x, int8_t y, uint8_t nivel, int *sp_l, int *sp_r);
+// Porcentaje de velocidad maxima del nivel
+int nivel_pct(uint8_t nivel);
 // Acerca mv a sp como maximo PASO_RAMPA por llamada
 int rampa(int mv, int sp);

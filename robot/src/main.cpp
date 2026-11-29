@@ -8,6 +8,7 @@
 #include "control.h"
 #include "salida.h"
 #include "imu.h"
+#include "cancha.h"
 
 #define T_CICLO_MS  20      // control a 50 Hz
 #define T_LOG_MS    1000
@@ -50,10 +51,12 @@ static void ciclo(uint32_t ahora)
     // millis() y no ahora, porque t_rx puede ser posterior a ahora
     bool ok = hay && (c.ver == PROTO_VER) && (millis() - t_rx < T_FAILSAFE_MS);
 
+    bool en_cancha = false;
     if (!ok) {
         failsafe = true;
         mv_l = 0;                   // failsafe, a cero sin rampa
         mv_r = 0;
+        cancha_reset();
     } else {
         if (failsafe) {
             kick_ref = c.kick_id;
@@ -61,15 +64,23 @@ static void ciclo(uint32_t ahora)
             failsafe = false;
         }
         eventos(&c, ahora);
+        // Modo cancha solo con la IMU calibrada, si no cae a relativo
+        imu_t im;
+        en_cancha = (c.control == CTRL_CANCHA) && imu_leer(&im) && (im.flags & IMU_CALIBRADA);
         int sp_l, sp_r;
-        mezcla(c.x, c.y, c.nivel, &sp_l, &sp_r);
+        if (en_cancha) {
+            cancha(c.x, c.y, c.nivel, im.yaw, im.gz, &sp_l, &sp_r);
+        } else {
+            cancha_reset();
+            mezcla(c.x, c.y, c.nivel, &sp_l, &sp_r);
+        }
         mv_l = rampa(mv_l, sp_l);
         mv_r = rampa(mv_r, sp_r);
     }
 
     uint8_t flags = (ok ? SF_ENLACE : 0) | (failsafe ? SF_FAILSAFE : 0);
     salida_motores(mv_l, mv_r, flags, ok ? c.nivel : 0);
-    tel.flags = ok ? RF_ENLACE : 0;
+    tel.flags = (ok ? RF_ENLACE : 0) | (en_cancha ? RF_CANCHA : 0);
 }
 
 void setup()
@@ -96,7 +107,7 @@ void loop()
         t_tel = ahora;
         tel.seq++;
         imu_t im;
-        uint8_t f = tel.flags & RF_ENLACE;
+        uint8_t f = tel.flags & (RF_ENLACE | RF_CANCHA);
         if (imu_leer(&im)) {
             tel.yaw = im.yaw;
             if (im.flags & IMU_CALIBRADA)  f |= RF_IMU_OK;

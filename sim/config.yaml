@@ -81,10 +81,19 @@ enlace:
   dtr: true
   rts: true
 
-teclado:                   # modo sin serial
-  nivel: 1000              # mv máximo
-  rampa: 4000              # mv por segundo
-  t_kick_ms: 300
+teclado:                   # modo sin serial, mando virtual como el real
+  t_kick_ms: 300           # inicial, T_KICK_DEF_MS de mando/include/config.h
+  nivel: 2                 # inicial, 0 a 2
+  asist: true
+  control: relativo        # relativo o cancha
+  # Constantes del firmware del robot, robot/src/control.cpp, control.h y cancha.h
+  nivel_pct: [40, 70, 100]
+  kv_giro: 70              # por ciento que el avance le quita al giro
+  paso_rampa: 60           # mv por ciclo de 20 ms
+  kp_rumbo: 12.0           # mv por grado
+  kd_rumbo: 1.5            # mv por grado/s
+  e_rev_on: 100.0          # grados
+  e_rev_off: 80.0
 
 ia:
   activa: true

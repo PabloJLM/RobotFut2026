@@ -10,6 +10,7 @@ typedef struct {
     uint8_t  asist;     // 1 habilitada
     uint8_t  inv_x;     // 1 invierte el eje X del joystick
     uint8_t  inv_y;     // 1 invierte el eje Y del joystick
+    uint8_t  control;   // CTRL_RELATIVO o CTRL_CANCHA
 } config_t;
 
 void config_cargar(config_t *c);

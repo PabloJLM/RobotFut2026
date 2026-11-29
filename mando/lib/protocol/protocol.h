@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 // Sube PROTO_VER si cambia cualquier estructura
-#define PROTO_VER        1
+#define PROTO_VER        2
 
 // Canal WiFi del enlace. TODO definir cual de los 8 canales de la competencia
 #define WIFI_CANAL       1
@@ -23,6 +23,10 @@ static const uint8_t MAC_BROADCAST[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 #define T_KICK_MAX_MS    1500   // el robot recorta a este valor
 #define N_NIVELES        3      // niveles de velocidad, 0 a N_NIVELES - 1
 
+// Modo de control en pkt_mando_t.control
+#define CTRL_RELATIVO    0      // adelante es hacia donde mira el robot
+#define CTRL_CANCHA      1      // el joystick apunta en la cancha, yaw 0 es arriba
+
 // Botones en pkt_mando_t.btn
 #define BTN_UP           0x01
 #define BTN_DOWN         0x02
@@ -32,6 +36,7 @@ static const uint8_t MAC_BROADCAST[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 #define RF_ENLACE        0x02   // el robot recibe paquetes validos del mando
 #define RF_CALIBRANDO    0x04   // la IMU esta calibrando
 #define RF_IMU_OK        0x08   // la IMU esta calibrada
+#define RF_CANCHA        0x10   // el robot esta aplicando el control de cancha
 
 // kick_id y cal_id son contadores de eventos. El mando los incrementa una vez
 // por evento y los repite en todos los paquetes. El robot actua cuando cambian,
@@ -49,6 +54,7 @@ typedef struct __attribute__((packed)) {
     uint8_t  nivel;     // 0 a N_NIVELES - 1
     uint8_t  asist;     // 1 asistencia habilitada
     uint8_t  cal_id;
+    uint8_t  control;   // CTRL_RELATIVO o CTRL_CANCHA
 } pkt_mando_t;
 
 typedef struct __attribute__((packed)) {

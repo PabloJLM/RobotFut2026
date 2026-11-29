@@ -9,8 +9,11 @@
 // Canal WiFi del enlace. TODO definir cual de los 8 canales de la competencia
 #define WIFI_CANAL       1
 
-// MAC del robot, la imprime el robot al arrancar. TODO poner la real
-static const uint8_t MAC_ROBOT[6] = {0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+// Vinculacion. El robot manda su telemetria siempre a MAC_BROADCAST.
+// El mando escucha esas tramas, guarda hasta 2 MAC de robots en NVS y manda
+// sus comandos por unicast a la MAC activa. Asi el robot no necesita conocer
+// al mando y solo recibe comandos del mando que lo vinculo.
+static const uint8_t MAC_BROADCAST[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 
 #define T_TX_MANDO_MS    20     // mando a robot, 50 Hz
 #define T_TX_ROBOT_MS    200    // robot a mando, 5 Hz
@@ -33,6 +36,8 @@ static const uint8_t MAC_ROBOT[6] = {0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
 // kick_id y cal_id son contadores de eventos. El mando los incrementa una vez
 // por evento y los repite en todos los paquetes. El robot actua cuando cambian,
 // asi un paquete perdido no pierde el golpe y uno repetido no lo duplica.
+// El robot toma los valores del primer paquete valido como referencia, y otra
+// vez al salir del failsafe, para no golpear al vincularse o reconectarse.
 typedef struct __attribute__((packed)) {
     uint8_t  ver;
     uint8_t  seq;

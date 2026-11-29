@@ -4,23 +4,29 @@
 #include <esp_now.h>
 #include "enlace.h"
 
-#define T_TELEM_MS  600     // tres paquetes de telemetria perdidos
+#define N_COLA  8
 
 static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
-static pkt_robot_t  rx_buf;
-static uint32_t     t_rx = 0;
-static bool         hay_rx = false;
+static rx_robot_t   cola[N_COLA];
+static uint8_t      cab = 0, ini = 0;   // cola circular, si se llena pisa la mas vieja
 
-// Corre en la tarea de WiFi. Solo copia el dato.
+static uint8_t mac_robot[6];
+static bool    hay_robot = false;
+
+// Corre en la tarea de WiFi. Solo copia el dato a la cola.
 static void cb_rx(const esp_now_recv_info_t *info, const uint8_t *data, int len)
 {
     if (len != sizeof(pkt_robot_t)) {
         return;
     }
     portENTER_CRITICAL(&mux);
-    memcpy(&rx_buf, data, sizeof(pkt_robot_t));
-    t_rx = millis();
-    hay_rx = true;
+    rx_robot_t *s = &cola[cab];
+    memcpy(s->mac, info->src_addr, 6);
+    memcpy(&s->p, data, sizeof(pkt_robot_t));
+    s->rssi = info->rx_ctrl ? info->rx_ctrl->rssi : 0;
+    s->t = millis();
+    cab = (cab + 1) % N_COLA;
+    if (cab == ini) ini = (ini + 1) % N_COLA;
     portEXIT_CRITICAL(&mux);
 }
 
@@ -34,34 +40,50 @@ bool enlace_init()
         return false;
     }
     esp_now_register_recv_cb(cb_rx);
+    return true;
+}
+
+void enlace_set_robot(const uint8_t *mac)
+{
+    if (hay_robot) {
+        esp_now_del_peer(mac_robot);
+        hay_robot = false;
+    }
+    if (mac == NULL) return;
 
     esp_now_peer_info_t peer = {};
-    memcpy(peer.peer_addr, MAC_ROBOT, 6);
+    memcpy(peer.peer_addr, mac, 6);
     peer.channel = WIFI_CANAL;
     peer.ifidx = WIFI_IF_STA;
     peer.encrypt = false;
-    return esp_now_add_peer(&peer) == ESP_OK;
+    if (esp_now_add_peer(&peer) == ESP_OK) {
+        memcpy(mac_robot, mac, 6);
+        hay_robot = true;
+    }
 }
 
 void enlace_enviar(const pkt_mando_t *p)
 {
-    esp_now_send(MAC_ROBOT, (const uint8_t *)p, sizeof(pkt_mando_t));
+    if (!hay_robot) return;
+    esp_now_send(mac_robot, (const uint8_t *)p, sizeof(pkt_mando_t));
 }
 
-bool enlace_robot(pkt_robot_t *p)
+bool enlace_leer(rx_robot_t *r)
 {
-    uint32_t t;
-    bool ok;
+    bool ok = false;
     portENTER_CRITICAL(&mux);
-    *p = rx_buf;
-    t = t_rx;
-    ok = hay_rx;
+    if (ini != cab) {
+        *r = cola[ini];
+        ini = (ini + 1) % N_COLA;
+        ok = true;
+    }
     portEXIT_CRITICAL(&mux);
-    return ok && (p->ver == PROTO_VER) && (millis() - t < T_TELEM_MS);
+    return ok;
 }
 
 void enlace_parar()
 {
     esp_now_deinit();
+    hay_robot = false;
     WiFi.mode(WIFI_OFF);
 }

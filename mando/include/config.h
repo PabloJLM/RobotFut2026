@@ -8,6 +8,8 @@ typedef struct {
     uint16_t t_kick;    // ms
     uint8_t  nivel;     // 0 a N_NIVELES - 1
     uint8_t  asist;     // 1 habilitada
+    uint8_t  inv_x;     // 1 invierte el eje X del joystick
+    uint8_t  inv_y;     // 1 invierte el eje Y del joystick
 } config_t;
 
 void config_cargar(config_t *c);

@@ -8,21 +8,30 @@
 #include "menu.h"
 #include "pantalla.h"
 #include "ota.h"
+#include "robots.h"
+#include "buscar.h"
 
 #define T_COMBO_MS  1000    // UP y DOWN juntos para entrar o salir del menu
 #define T_OLED_MS   100
+#define T_TELEM_MS  600     // tres paquetes de telemetria perdidos
 
-typedef enum { MODO_JUEGO, MODO_MENU, MODO_OTA } modo_t;
+typedef enum { MODO_JUEGO, MODO_MENU, MODO_BUSCAR, MODO_OTA } modo_t;
 
 static modo_t      modo = MODO_JUEGO;
 static config_t    cfg;
 static pkt_mando_t tx = {};
 static entradas_t  ent = {}, ent_ant = {};
 
+static pkt_robot_t telem = {};            // ultima telemetria del robot activo
+static uint32_t    t_telem = 0;
+static bool        hay_telem = false;
+
 static uint32_t t_tx = 0, t_oled = 0, t_combo = 0;
 static bool     combo_activo = false;
 static bool     combo_usado = false;     // el combo ya actuo, espera soltar los dos
 static bool     down_cancelado = false;  // UP se presiono mientras DOWN estaba abajo
+static bool     up_sucio = false;        // el otro boton se toco durante la pulsacion
+static bool     down_sucio = false;
 
 // UP y DOWN juntos por T_COMBO_MS. Actua una sola vez por pulsacion.
 static void revisar_combo(uint32_t ahora)
@@ -40,6 +49,8 @@ static void revisar_combo(uint32_t ahora)
             } else if (modo == MODO_MENU) {
                 config_guardar(&cfg);
                 modo = MODO_JUEGO;
+            } else if (modo == MODO_BUSCAR) {
+                modo = MODO_MENU;
             } else {
                 ESP.restart();          // salir de OTA es reiniciar
             }
@@ -70,6 +81,45 @@ static void botones_juego()
     }
 }
 
+// Pulsacion corta. Un boton que se suelta sin que el otro se haya tocado
+// mientras estaba presionado. Asi el combo UP y DOWN no cuenta como corta.
+static void botones_cortos(bool *up_corto, bool *down_corto)
+{
+    if (ent.up && !ent_ant.up)     up_sucio = ent.down;
+    if (ent.down && !ent_ant.down) down_sucio = ent.up;
+    if (ent.up && ent.down) {
+        up_sucio = true;
+        down_sucio = true;
+    }
+    *up_corto   = !ent.up && ent_ant.up && !up_sucio;
+    *down_corto = !ent.down && ent_ant.down && !down_sucio;
+}
+
+// Apunta el enlace al robot activo del diccionario
+static void usar_robot_activo()
+{
+    int8_t act = robots_activo();
+    enlace_set_robot(act < 0 ? NULL : robots_mac(act));
+    hay_telem = false;
+}
+
+// Vacia la cola de recepcion. Solo la telemetria del robot activo cuenta
+// para el enlace. En modo buscar todas las MAC van a la lista.
+static void procesar_rx()
+{
+    rx_robot_t r;
+    int8_t act = robots_activo();
+    while (enlace_leer(&r)) {
+        if (r.p.ver != PROTO_VER) continue;
+        if (modo == MODO_BUSCAR) buscar_agregar(r.mac, r.rssi);
+        if (act >= 0 && memcmp(r.mac, robots_mac(act), 6) == 0) {
+            telem = r.p;
+            t_telem = r.t;
+            hay_telem = true;
+        }
+    }
+}
+
 static void enviar(uint32_t ahora)
 {
     if (ahora - t_tx < T_TX_MANDO_MS) return;
@@ -95,10 +145,14 @@ void setup()
     digitalWrite(PIN_LED1, LOW);
     digitalWrite(PIN_LED2, LOW);
 
-    entradas_init();
     config_cargar(&cfg);
+    entradas_init();
+    entradas_invertir(cfg.inv_x, cfg.inv_y);
     if (!pantalla_init()) Serial.println("OLED no responde");
     if (!enlace_init())   Serial.println("error al iniciar ESP-NOW");
+    robots_cargar();
+    usar_robot_activo();
+
     Serial.printf("mando listo, canal %u\n", WIFI_CANAL);
 }
 
@@ -111,27 +165,50 @@ void loop()
     if (modo == MODO_OTA) {
         ota_loop();
     } else {
+        bool up_corto, down_corto;
+        botones_cortos(&up_corto, &down_corto);
         botones_juego();
         if (modo == MODO_MENU) {
-            menu_accion_t acc = menu_actualizar(&ent, &cfg);
+            menu_accion_t acc = menu_actualizar(&ent, &cfg, up_corto, down_corto);
+            entradas_invertir(cfg.inv_x, cfg.inv_y);
             if (acc == MENU_CAL) {
                 tx.cal_id++;
+            } else if (acc == MENU_ROBOT) {
+                usar_robot_activo();
+            } else if (acc == MENU_BUSCAR) {
+                buscar_iniciar();
+                modo = MODO_BUSCAR;
+                up_corto = false;           // que la misma pulsacion no actue en buscar
+                down_corto = false;
             } else if (acc == MENU_OTA) {
                 config_guardar(&cfg);
                 ota_iniciar();
                 modo = MODO_OTA;
             }
         }
-        if (modo != MODO_OTA) enviar(ahora);
+        if (modo == MODO_BUSCAR) {
+            buscar_accion_t acc = buscar_actualizar(&ent, up_corto, down_corto);
+            if (acc == BUSCAR_GUARDAR) {
+                robots_agregar(buscar_mac(buscar_sel()));
+                usar_robot_activo();
+                modo = MODO_MENU;
+            } else if (acc == BUSCAR_SALIR) {
+                modo = MODO_MENU;
+            }
+        }
+        if (modo != MODO_OTA) {
+            procesar_rx();
+            enviar(ahora);
+        }
     }
 
     if (ahora - t_oled >= T_OLED_MS) {
         t_oled = ahora;
-        pkt_robot_t r;
-        bool rf_ok = (modo != MODO_OTA) && enlace_robot(&r);
-        if (modo == MODO_JUEGO)     pantalla_juego(rf_ok, &r, &cfg);
-        else if (modo == MODO_MENU) pantalla_menu(menu_item(), &cfg, rf_ok, &r);
-        else                        pantalla_ota();
+        bool rf_ok = hay_telem && (millis() - t_telem < T_TELEM_MS);  // t_telem puede ser posterior a ahora
+        if (modo == MODO_JUEGO)       pantalla_juego(rf_ok, &telem, &cfg);
+        else if (modo == MODO_MENU)   pantalla_menu(menu_item(), &cfg, rf_ok, &telem, ent.x, ent.y);
+        else if (modo == MODO_BUSCAR) pantalla_buscar();
+        else                          pantalla_ota();
     }
 
     ent_ant = ent;

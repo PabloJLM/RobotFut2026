@@ -6,7 +6,11 @@ enum {
     IT_TKICK,
     IT_NIVEL,
     IT_ASIST,
+    IT_ROBOT,       // elige entre las MAC guardadas
+    IT_BUSCAR,      // busca robots y guarda uno
     IT_CAL,
+    IT_INVX,
+    IT_INVY,
     IT_OTA,
     IT_N
 };
@@ -14,9 +18,12 @@ enum {
 typedef enum {
     MENU_NADA,
     MENU_CAL,       // pedir calibracion de la IMU
+    MENU_ROBOT,     // cambio el robot activo
+    MENU_BUSCAR,    // entrar a buscar robots
     MENU_OTA        // entrar a modo OTA
 } menu_accion_t;
 
 void          menu_entrar();
-menu_accion_t menu_actualizar(const entradas_t *e, config_t *c);
+// up_corto pasa a la siguiente opcion, down_corto cambia o ejecuta la opcion
+menu_accion_t menu_actualizar(const entradas_t *e, config_t *c, bool up_corto, bool down_corto);
 uint8_t       menu_item();

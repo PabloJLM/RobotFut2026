@@ -1,0 +1,54 @@
+// Protocolo ESP-NOW entre mando y robot. Compartido por los dos firmwares.
+// El robot lo usa con lib_extra_dirs = ../mando/lib
+#pragma once
+#include <stdint.h>
+
+// Sube PROTO_VER si cambia cualquier estructura
+#define PROTO_VER        1
+
+// Canal WiFi del enlace. TODO definir cual de los 8 canales de la competencia
+#define WIFI_CANAL       1
+
+// MAC del robot, la imprime el robot al arrancar. TODO poner la real
+static const uint8_t MAC_ROBOT[6] = {0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+
+#define T_TX_MANDO_MS    20     // mando a robot, 50 Hz
+#define T_TX_ROBOT_MS    200    // robot a mando, 5 Hz
+#define T_FAILSAFE_MS    150    // sin paquete valido, motores a cero
+
+#define T_KICK_MIN_MS    50
+#define T_KICK_MAX_MS    1500   // el robot recorta a este valor
+#define N_NIVELES        3      // niveles de velocidad, 0 a N_NIVELES - 1
+
+// Botones en pkt_mando_t.btn
+#define BTN_UP           0x01
+#define BTN_DOWN         0x02
+
+// Banderas en pkt_robot_t.flags
+#define RF_ASIST         0x01   // asistencia de rumbo activa en este momento
+#define RF_ENLACE        0x02   // el robot recibe paquetes validos del mando
+#define RF_CALIBRANDO    0x04   // la IMU esta calibrando
+#define RF_IMU_OK        0x08   // la IMU esta calibrada
+
+// kick_id y cal_id son contadores de eventos. El mando los incrementa una vez
+// por evento y los repite en todos los paquetes. El robot actua cuando cambian,
+// asi un paquete perdido no pierde el golpe y uno repetido no lo duplica.
+typedef struct __attribute__((packed)) {
+    uint8_t  ver;
+    uint8_t  seq;
+    int8_t   x;         // -127 a 127, positivo a la derecha
+    int8_t   y;         // -127 a 127, positivo adelante
+    uint8_t  btn;
+    uint8_t  kick_id;
+    uint16_t t_kick;    // ms
+    uint8_t  nivel;     // 0 a N_NIVELES - 1
+    uint8_t  asist;     // 1 asistencia habilitada
+    uint8_t  cal_id;
+} pkt_mando_t;
+
+typedef struct __attribute__((packed)) {
+    uint8_t  ver;
+    uint8_t  seq;
+    int16_t  yaw;       // 0.01 grados, -18000 a 18000, positivo antihorario
+    uint8_t  flags;
+} pkt_robot_t;

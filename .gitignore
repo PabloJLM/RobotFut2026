@@ -1,0 +1,18 @@
+# Instrucciones de Claude Code, fuera del repositorio
+CLAUDE.md
+.claude/
+
+# PlatformIO
+.pio/
+.vscode/
+
+# Python del simulador
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Sistema
+.DS_Store
+Thumbs.db
+desktop.ini

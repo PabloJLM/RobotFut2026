@@ -1,0 +1,14 @@
+#pragma once
+#include <stdint.h>
+
+#define T_KICK_DEF_MS   300
+#define T_KICK_PASO_MS  50
+
+typedef struct {
+    uint16_t t_kick;    // ms
+    uint8_t  nivel;     // 0 a N_NIVELES - 1
+    uint8_t  asist;     // 1 habilitada
+} config_t;
+
+void config_cargar(config_t *c);
+void config_guardar(const config_t *c);

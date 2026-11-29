@@ -1,0 +1,101 @@
+# Parámetros del simulador Robofut 2026
+# Unidades SI salvo que se indique otra cosa.
+# Valores genéricos, ajustarlos cuando haya medidas del robot, la cancha y el balón reales.
+# Bullet combina restitución y fricción de dos cuerpos multiplicando sus valores.
+
+sim:
+  physics_hz: 500          # paso fijo de la física
+  gravedad: 9.81
+
+cancha:
+  largo: 1.60              # eje X del mundo
+  ancho: 0.95              # eje Y del mundo
+  barrera_alto: 0.10
+  barrera_grueso: 0.02
+  porteria_ancho: 0.30     # abertura en la barrera
+  porteria_fondo: 0.10
+  area_largo: 0.25         # solo dibujo
+  area_ancho: 0.55         # solo dibujo
+  suelo_friccion: 1.0
+  suelo_restitucion: 0.5
+  barrera_friccion: 0.3
+  barrera_restitucion: 1.0
+
+balon:                     # pelota antiestrés genérica
+  diametro: 0.065
+  masa: 0.050
+  restitucion: 0.30        # baja, es espuma
+  friccion: 0.7
+  crr: 0.04                # coeficiente de rodadura, la espuma se deforma
+  arrastre: 0.002          # arrastre del aire en N por (m/s)^2
+  amort_angular: 0.1
+
+robot:
+  lado: 0.20
+  alto: 0.08
+  masa: 1.2
+  iz: null                 # inercia en Z en kg m2, null la calcula como caja uniforme
+  holgura_suelo: 0.003
+  restitucion: 0.5
+  friccion_contacto: 0.3   # roce del chasis con barrera, balón y otro robot
+  rueda_radio: 0.0325
+  trocha: 0.16             # distancia entre ruedas
+  eje_x: 0.0               # posición del eje respecto al centro, positivo hacia adelante
+  carga_ruedas: 0.85       # fracción del peso sobre las ruedas motrices, el resto en la rueda loca
+  mu: 0.8                  # agarre llanta suelo
+  cs: 150.0                # rigidez longitudinal del deslizamiento en N por m/s
+  cy: 200.0                # rigidez lateral en N por m/s
+  crr_loca: 0.03           # rodadura de la rueda loca
+
+motor:                     # valores vistos en la rueda, ya con la caja reductora
+  vbat: 7.4
+  v_nom: 7.4
+  tau_stall: 0.6           # par de arranque a v_nom en N m
+  rpm_libre: 300           # rpm de la rueda sin carga a v_nom
+  j_rueda: 5.0e-4          # inercia reflejada en la rueda en kg m2
+  tau_fric: 0.01           # fricción seca de la caja en N m
+
+pateador:                  # yugo escocés con motor TT
+  carrera: 0.04            # recorrido total de la placa
+  rpm: 170                 # vueltas por minuto de la manivela al 70 por ciento
+  tau_arranque: 0.04       # constante de tiempo del motor TT
+  placa_ancho: 0.08
+  placa_grueso: 0.01
+  restitucion: 0.5         # entre placa y balón
+  t_kick_max_ms: 1500
+
+imu:
+  calibrar_al_inicio: true
+  t_calib: 2.0
+  sesgo_gz_dps: 0.0        # sesgo real del giroscopio, la calibración lo estima
+  ruido_gz_dps: 0.0        # desviación estándar
+  ruido_acc_mg: 0.0
+  filtro_acc_hz: 44        # pasa bajas del acelerómetro, como el DLPF del MPU6050
+
+enlace:
+  baud: 115200
+  hz_imu: 100
+  timeout_s: 0.2           # sin líneas S en este tiempo el robot virtual se detiene
+  dtr: true
+  rts: true
+
+teclado:                   # modo sin serial
+  nivel: 1000              # mv máximo
+  rampa: 4000              # mv por segundo
+  t_kick_ms: 300
+
+ia:
+  activa: true
+  mv_max: 650
+  kv: 3000                 # mv por metro de distancia al objetivo
+  kw: 900                  # mv por radian de error de rumbo
+  t_kick_ms: 250
+  espera_kick_s: 1.0
+
+partido:
+  t_tiempo: 120            # dos tiempos de 2 minutos
+  t_pausa_gol: 2.0
+  t_medio: 3.0
+  t_muerto: 5.0            # balón sin salir de un círculo de r_muerto en este tiempo, saque al centro. 0 lo apaga
+  r_muerto: 0.12
+  x_saque: 0.45            # distancia al centro de cada robot en el saque

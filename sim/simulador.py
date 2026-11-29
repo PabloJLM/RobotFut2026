@@ -1,0 +1,250 @@
+"""Simulador 3D de Robofut 2026.
+
+Uso
+  py simulador.py                                   abre la ventana de inicio
+  py simulador.py --puerto COM5                     PCB real en modo robot_sim
+  py simulador.py --puerto socket://localhost:7777  PCB falsa, ver pcb_falsa.py
+  py simulador.py --teclado                         sin serial
+"""
+import argparse
+import os
+import sys
+
+import yaml
+from panda3d.core import loadPrcFileData
+
+loadPrcFileData('', 'window-title Robofut 2026 simulador\n'
+                    'win-size 1280 760\n'
+                    'framebuffer-multisample 1\n'
+                    'multisamples 4\n'
+                    'sync-video 1\n')
+
+from direct.showbase.ShowBase import ShowBase  # noqa: E402
+from panda3d.core import (ClockObject, KeyboardButton, AntialiasAttrib, AmbientLight,  # noqa: E402
+                          DirectionalLight, Vec3)
+
+from fisica import Mundo, Robot, Balon  # noqa: E402
+from imu_sim import ImuSim  # noqa: E402
+from ia import Ia  # noqa: E402
+from partido import Partido  # noqa: E402
+from graficos import Camara, Hud  # noqa: E402
+
+AQUI = os.path.dirname(os.path.abspath(__file__))
+
+
+def cargar_config(ruta):
+    with open(ruta, encoding='utf-8') as f:
+        return yaml.safe_load(f)
+
+
+class Simulador(ShowBase):
+    def __init__(self, args, cfg):
+        ShowBase.__init__(self)
+        self.args = args
+        self.cfg = cfg
+        self.disableMouse()
+        self.setBackgroundColor(0.1, 0.11, 0.13, 1)
+        self.render.setShaderAuto()
+        self.render.setAntialias(AntialiasAttrib.MAuto)
+        amb = AmbientLight('amb')
+        amb.setColor((0.45, 0.45, 0.5, 1))
+        self.render.setLight(self.render.attachNewNode(amb))
+        sol = DirectionalLight('sol')
+        sol.setColor((0.8, 0.8, 0.75, 1))
+        np_sol = self.render.attachNewNode(sol)
+        np_sol.setHpr(30, -60, 0)
+        self.render.setLight(np_sol)
+
+        self.dt_f = 1.0 / cfg['sim']['physics_hz']
+        self.mundo = Mundo(self.render, cfg)
+        self.jugador = Robot(self.mundo, cfg, 'jugador', (0.15, 0.35, 0.9, 1))
+        self.rival = Robot(self.mundo, cfg, 'rival', (0.9, 0.2, 0.2, 1))
+        self.balon = Balon(self.mundo, cfg)
+        self.imu = ImuSim(cfg['imu'])
+        self.ia = None
+        if cfg['ia']['activa'] and not args.sin_ia:
+            self.ia = Ia(cfg['ia'], cfg['robot'], cfg['cancha'], self.balon.r)
+        self.partido = Partido(dict(cfg['partido'], largo=cfg['cancha']['largo']))
+
+        self.enlace = None
+        if args.puerto:
+            from enlace import Enlace
+            self.enlace = Enlace(args.puerto, args.baud, cfg['enlace'], lambda: self.imu.linea,
+                                 args.ver_logs)
+
+        # Estado del jugador para el HUD, mismo formato que la línea S
+        self.s = dict(seq=0, mv_l=0, mv_r=0, flags=0, level=0)
+        self.tec_mv = [0.0, 0.0]
+        self.mv_rival = (0.0, 0.0)
+        self.t_sim = 0.0
+        self.acum = 0.0
+        self.pausa = False
+        self.v_prev = Vec3(0)
+
+        self.camara = Camara(self, cfg)
+        self.hud = Hud(self)
+        self.accept('escape', self.salir)
+        self.accept('p', self.alternar_pausa)
+        self.accept('r', self.reset_posiciones)
+        self.accept('n', self.partido.reiniciar)
+        if args.teclado:
+            self.accept('space', lambda: self.jugador.pateador.golpe(cfg['teclado']['t_kick_ms']))
+            self.accept('c', self.imu.calibrar)
+        self.taskMgr.add(self.tarea, 'simulacion')
+
+    def salir(self):
+        if self.enlace:
+            self.enlace.cerrar()
+        sys.exit(0)
+
+    def alternar_pausa(self):
+        self.pausa = not self.pausa
+
+    def reset_posiciones(self):
+        lj = self.partido.lado_j
+        x = self.cfg['partido']['x_saque']
+        self.jugador.colocar(lj * x, 0, 0 if lj < 0 else 180)
+        self.rival.colocar(-lj * x, 0, 180 if lj < 0 else 0)
+        self.balon.colocar(0, 0)
+        self.v_prev = Vec3(0)
+
+    # Órdenes del jugador
+    def mando_teclado(self, dt):
+        mw = self.mouseWatcherNode
+        abajo = mw.isButtonDown
+        y = (abajo(KeyboardButton.up()) or abajo(KeyboardButton.asciiKey('w'))) - \
+            (abajo(KeyboardButton.down()) or abajo(KeyboardButton.asciiKey('s')))
+        x = (abajo(KeyboardButton.right()) or abajo(KeyboardButton.asciiKey('d'))) - \
+            (abajo(KeyboardButton.left()) or abajo(KeyboardButton.asciiKey('a')))
+        # Misma mezcla que el robot, escalando por el máximo
+        izq, der = y + x, y - x
+        k = max(1.0, abs(izq), abs(der))
+        tc = self.cfg['teclado']
+        sp = (izq / k * tc['nivel'], der / k * tc['nivel'])
+        paso = tc['rampa'] * dt
+        for i in range(2):
+            self.tec_mv[i] += max(-paso, min(paso, sp[i] - self.tec_mv[i]))
+        self.s = dict(seq=0, mv_l=int(self.tec_mv[0]), mv_r=int(self.tec_mv[1]), flags=0b010,
+                      level=tc['nivel'])
+        return self.tec_mv[0], self.tec_mv[1]
+
+    def mando_serial(self):
+        while not self.enlace.eventos.empty():
+            ev = self.enlace.eventos.get()
+            if ev[0] == 'K':
+                self.jugador.pateador.golpe(ev[1])
+            elif ev[0] == 'C':
+                self.imu.calibrar()
+        s, edad = self.enlace.ultimo_s()
+        if s is None or edad > self.cfg['enlace']['timeout_s']:
+            self.s = dict(self.s, mv_l=0, mv_r=0)
+            return 0.0, 0.0
+        self.s = s
+        return float(s['mv_l']), float(s['mv_r'])
+
+    # Bucle
+    def paso_fisica(self, dt, mv_j):
+        self.jugador.paso(dt, *mv_j)
+        self.rival.paso(dt, *self.mv_rival)
+        self.balon.paso(dt)
+        self.jugador.contacto_placa(self.balon)
+        self.rival.contacto_placa(self.balon)
+        self.mundo.paso(dt)
+        v = self.jugador.nodo.getLinearVelocity()
+        a = (v - self.v_prev) / dt
+        self.v_prev = Vec3(v)
+        self.imu.paso(dt, self.jugador.wz(), a.x, a.y, self.jugador.psi())
+        self.t_sim += dt
+
+    def tarea(self, task):
+        dt = min(ClockObject.getGlobalClock().getDt(), 0.1)
+        mv_j = self.mando_teclado(dt) if self.args.teclado else self.mando_serial()
+
+        pb = self.balon.np.getPos()
+        corre = self.partido.actualizar(0.0 if self.pausa else dt, pb.x, pb.y, self.balon.r)
+        if self.partido.pedir_reset:
+            self.partido.pedir_reset = False
+            self.reset_posiciones()
+
+        if corre and not self.pausa:
+            if self.ia:
+                ml, mr, tk = self.ia.control(self.rival, self.balon,
+                                             self.partido.x_meta(rival=True), self.t_sim, dt)
+                self.mv_rival = (ml, mr)
+                if tk:
+                    self.rival.pateador.golpe(tk)
+            self.acum += dt
+            n = 0
+            while self.acum >= self.dt_f and n < 200:
+                self.paso_fisica(self.dt_f, mv_j)
+                self.acum -= self.dt_f
+                n += 1
+        else:
+            # Física detenida, la IMU sigue mandando y calibrando
+            self.acum = 0.0
+            self.imu.paso(dt, 0.0, 0.0, 0.0, self.jugador.psi())
+
+        self.jugador.actualizar_visual()
+        self.rival.actualizar_visual()
+        self.camara.actualizar()
+        self.actualizar_hud()
+        return task.cont
+
+    def actualizar_hud(self):
+        s = self.s
+        fl = s['flags']
+        imu = self.imu
+        estado_imu = 'calibrando' if imu.calibrando else ('calibrada' if imu.calibrado else 'sin calibrar')
+        lineas = [
+            'yaw  %+7.2f grados   gz %+6.1f grados/s' % (imu.yaw, imu.gz),
+            'IMU  %s' % estado_imu,
+            'mv_l %+5d   mv_r %+5d   nivel %d' % (s['mv_l'], s['mv_r'], s['level']),
+            'asistencia  %s' % ('activa' if fl & 1 else 'apagada'),
+            'enlace mando  %s' % ('OK' if fl & 2 else 'sin enlace'),
+            'failsafe  %s' % ('ACTIVO' if fl & 4 else 'no'),
+            'golpe  %s' % ('en curso' if self.jugador.pateador.activo() else 'listo'),
+        ]
+        if self.enlace:
+            e = self.enlace
+            _, edad = e.ultimo_s()
+            if not e.abierto:
+                txt = 'serial %s cerrado, %s' % (self.args.puerto, e.error[:40])
+            elif edad > self.cfg['enlace']['timeout_s']:
+                txt = 'serial %s sin lineas S' % self.args.puerto
+            else:
+                txt = 'serial %s  %.0f Hz  seq %d' % (self.args.puerto, e.hz_s, s['seq'])
+            lineas.append(txt)
+            lineas.append('perdidas %d   malas %d' % (e.n_perdidas, e.n_malas))
+            logs = '\n'.join(e.logs)
+        else:
+            lineas.append('modo teclado')
+            logs = ''
+        aviso = 'PAUSA' if self.pausa else self.partido.aviso
+        ayuda = 'V vista   P pausa   R saque   N partido nuevo   Esc salir'
+        if self.args.teclado:
+            ayuda = 'Flechas o WASD mover   Espacio golpe   C calibrar\n' + ayuda
+        self.hud.poner('\n'.join(lineas), self.partido.texto(), aviso, logs, ayuda)
+
+
+def main():
+    ap = argparse.ArgumentParser(description='Simulador Robofut 2026')
+    ap.add_argument('--puerto', help='COMx, /dev/ttyACMx o socket://localhost:7777')
+    ap.add_argument('--baud', type=int, default=None)
+    ap.add_argument('--teclado', action='store_true', help='modo sin serial')
+    ap.add_argument('--config', default=os.path.join(AQUI, 'config.yaml'))
+    ap.add_argument('--sin-ia', action='store_true', help='rival quieto')
+    ap.add_argument('--ver-logs', action='store_true', help='imprime en consola los logs # del robot')
+    args = ap.parse_args()
+    if not args.puerto and not args.teclado:
+        # Sin argumentos se abre la ventana de inicio
+        from lanzador import pedir_opciones
+        if not pedir_opciones(args):
+            return
+    cfg = cargar_config(args.config)
+    if args.baud is None:
+        args.baud = cfg['enlace']['baud']
+    Simulador(args, cfg).run()
+
+
+if __name__ == '__main__':
+    main()

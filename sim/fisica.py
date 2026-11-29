@@ -1,0 +1,316 @@
+"""Física del simulador. Cancha, balón, robot de tracción diferencial y pateador.
+
+Convención. Mundo con Z arriba, X a lo largo de la cancha. Marco del robot con X hacia
+adelante, Y hacia la izquierda. Yaw positivo antihorario visto desde arriba.
+Bullet resuelve colisiones y la integración de los cuerpos. Las fuerzas de las llantas,
+la rodadura del balón y el golpe del yugo se calculan aquí en cada paso.
+"""
+import math
+
+from panda3d.core import Vec3, Point3
+from panda3d.bullet import (BulletWorld, BulletPlaneShape, BulletBoxShape,
+                            BulletSphereShape, BulletRigidBodyNode)
+
+import graficos
+
+
+def sat(v, lim):
+    return max(-lim, min(lim, v))
+
+
+def envolver(a):
+    """Lleva un ángulo en radianes a [-pi, pi]."""
+    return (a + math.pi) % (2.0 * math.pi) - math.pi
+
+
+class Mundo:
+    """Mundo de Bullet con suelo, barrera y porterías."""
+
+    def __init__(self, render, cfg):
+        self.cfg = cfg
+        c = cfg['cancha']
+        self.world = BulletWorld()
+        self.world.setGravity(Vec3(0, 0, -cfg['sim']['gravedad']))
+        self.render = render
+
+        # Suelo infinito
+        nodo = BulletRigidBodyNode('suelo')
+        nodo.addShape(BulletPlaneShape(Vec3(0, 0, 1), 0))
+        nodo.setFriction(c['suelo_friccion'])
+        nodo.setRestitution(c['suelo_restitucion'])
+        render.attachNewNode(nodo)
+        self.world.attachRigidBody(nodo)
+
+        l, w = c['largo'], c['ancho']
+        t, h = c['barrera_grueso'], c['barrera_alto']
+        gw, gd = c['porteria_ancho'], c['porteria_fondo']
+        gris = (0.85, 0.85, 0.88, 1)
+
+        # Barreras largas
+        for s in (-1, 1):
+            self._caja(Point3(0, s * (w / 2 + t / 2), h / 2), (l + 2 * t, t, h), gris)
+        # Barreras de fondo con abertura de portería
+        seg = (w - gw) / 2
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                self._caja(Point3(sx * (l / 2 + t / 2), sy * (gw / 2 + seg / 2), h / 2),
+                           (t, seg, h), gris)
+        # Porterías
+        color_p = {-1: (0.95, 0.8, 0.2, 1), 1: (0.95, 0.8, 0.2, 1)}
+        for sx in (-1, 1):
+            self._caja(Point3(sx * (l / 2 + gd + t / 2), 0, h / 2), (t, gw + 2 * t, h), color_p[sx])
+            for sy in (-1, 1):
+                self._caja(Point3(sx * (l / 2 + gd / 2), sy * (gw / 2 + t / 2), h / 2),
+                           (gd, t, h), color_p[sx])
+
+        graficos.dibujar_cancha(render, c)
+
+    def _caja(self, centro, tam, color):
+        c = self.cfg['cancha']
+        nodo = BulletRigidBodyNode('barrera')
+        nodo.addShape(BulletBoxShape(Vec3(tam[0] / 2, tam[1] / 2, tam[2] / 2)))
+        nodo.setFriction(c['barrera_friccion'])
+        nodo.setRestitution(c['barrera_restitucion'])
+        np = self.render.attachNewNode(nodo)
+        np.setPos(centro)
+        self.world.attachRigidBody(nodo)
+        graficos.caja(*tam, color).reparentTo(np)
+
+    def paso(self, dt):
+        # max_substeps en 0 hace que Bullet dé exactamente un paso de dt
+        self.world.doPhysics(dt, 0)
+
+
+class Balon:
+    def __init__(self, mundo, cfg):
+        b = cfg['balon']
+        self.r = b['diametro'] / 2
+        self.m = b['masa']
+        self.crr = b['crr']
+        self.arrastre = b['arrastre']
+        self.g = cfg['sim']['gravedad']
+        self.nodo = BulletRigidBodyNode('balon')
+        self.nodo.addShape(BulletSphereShape(self.r))
+        self.nodo.setMass(self.m)
+        self.nodo.setFriction(b['friccion'])
+        self.nodo.setRestitution(b['restitucion'])
+        self.nodo.setAngularDamping(b['amort_angular'])
+        self.nodo.setDeactivationEnabled(False)
+        self.nodo.setCcdMotionThreshold(self.r * 0.5)
+        self.nodo.setCcdSweptSphereRadius(self.r * 0.9)
+        self.np = mundo.render.attachNewNode(self.nodo)
+        mundo.world.attachRigidBody(self.nodo)
+        graficos.esfera(self.r, (1.0, 0.55, 0.1, 1), (1.0, 0.85, 0.2, 1)).reparentTo(self.np)
+
+    def colocar(self, x, y):
+        self.np.setPosHpr(x, y, self.r, 0, 0, 0)
+        self.nodo.setLinearVelocity(Vec3(0))
+        self.nodo.setAngularVelocity(Vec3(0))
+
+    def paso(self, dt):
+        """Rodadura y arrastre del aire."""
+        p = self.np.getPos()
+        v = self.nodo.getLinearVelocity()
+        vxy = math.hypot(v.x, v.y)
+        fx = fy = 0.0
+        if p.z < self.r + 0.003 and vxy > 1e-4:
+            f_rr = self.crr * self.m * self.g * math.tanh(vxy / 0.02)
+            fx -= f_rr * v.x / vxy
+            fy -= f_rr * v.y / vxy
+        vv = v.length()
+        fx -= self.arrastre * vv * v.x
+        fy -= self.arrastre * vv * v.y
+        self.nodo.applyCentralForce(Vec3(fx, fy, -self.arrastre * vv * v.z))
+
+
+class Pateador:
+    """Yugo escocés. La manivela gira mientras dura t_kick y frena al final.
+
+    La extensión de la placa es carrera/2 * (1 - cos theta), así un t_kick largo
+    da varios golpes como en el robot real. Si termina a media carrera, la placa queda ahí.
+    """
+
+    def __init__(self, cfg):
+        k = cfg['pateador']
+        self.carrera = k['carrera']
+        self.w_nom = k['rpm'] * 2 * math.pi / 60
+        self.tau = k['tau_arranque']
+        self.t_max = k['t_kick_max_ms'] / 1000
+        self.reset()
+
+    def reset(self):
+        self.theta = 0.0
+        self.w = 0.0
+        self.t_rest = 0.0
+
+    def activo(self):
+        return self.t_rest > 0
+
+    def golpe(self, t_ms):
+        """Inicia un golpe. Se ignora si ya hay uno en curso."""
+        if self.activo():
+            return False
+        self.t_rest = min(max(t_ms, 0) / 1000, self.t_max)
+        return self.t_rest > 0
+
+    def paso(self, dt):
+        if self.t_rest > 0:
+            self.w += (self.w_nom - self.w) * min(1.0, dt / self.tau)
+            self.t_rest = max(0.0, self.t_rest - dt)
+        else:
+            self.w = 0.0  # freno
+        self.theta = (self.theta + self.w * dt) % (2 * math.pi)
+
+    @property
+    def ext(self):
+        return self.carrera / 2 * (1 - math.cos(self.theta))
+
+    @property
+    def vel(self):
+        return self.carrera / 2 * math.sin(self.theta) * self.w
+
+
+class Robot:
+    """Robot de tracción diferencial con modelo de motor DC y agarre de llantas."""
+
+    def __init__(self, mundo, cfg, nombre, color):
+        rc, mc = cfg['robot'], cfg['motor']
+        self.lado = rc['lado']
+        self.alto = rc['alto']
+        self.m = rc['masa']
+        self.z0 = rc['holgura_suelo'] + self.alto / 2
+        self.r = rc['rueda_radio']
+        self.ruedas = [(rc['eje_x'], rc['trocha'] / 2), (rc['eje_x'], -rc['trocha'] / 2)]  # izq, der
+        self.loca = (-(self.lado / 2 - 0.025), 0.0)
+        g = cfg['sim']['gravedad']
+        self.n_rueda = self.m * g * rc['carga_ruedas'] / 2
+        self.n_loca = self.m * g * (1 - rc['carga_ruedas'])
+        self.mu, self.cs, self.cy = rc['mu'], rc['cs'], rc['cy']
+        self.crr_loca = rc['crr_loca']
+        self.vbat, self.v_nom = mc['vbat'], mc['v_nom']
+        self.tau_stall = mc['tau_stall']
+        self.km = mc['tau_stall'] / (mc['rpm_libre'] * 2 * math.pi / 60)
+        self.j = mc['j_rueda']
+        self.tau_fric = mc['tau_fric']
+        self.w = [0.0, 0.0]  # velocidad angular de cada rueda en rad/s
+        self.pateador = Pateador(cfg)
+        self.placa_ancho = cfg['pateador']['placa_ancho']
+        self.e_placa = cfg['pateador']['restitucion']
+
+        self.nodo = BulletRigidBodyNode(nombre)
+        self.nodo.addShape(BulletBoxShape(Vec3(self.lado / 2, self.lado / 2, self.alto / 2)))
+        self.nodo.setMass(self.m)
+        if rc.get('iz') and hasattr(self.nodo, 'setInertia'):
+            self.nodo.setInertia(Vec3(rc['iz'], rc['iz'], rc['iz']))
+        self.nodo.setLinearFactor(Vec3(1, 1, 0))   # movimiento plano
+        self.nodo.setAngularFactor(Vec3(0, 0, 1))  # solo gira en Z
+        self.nodo.setFriction(rc['friccion_contacto'])
+        self.nodo.setRestitution(rc['restitucion'])
+        self.nodo.setDeactivationEnabled(False)
+        self.np = mundo.render.attachNewNode(self.nodo)
+        mundo.world.attachRigidBody(self.nodo)
+        self.np_placa = graficos.modelo_robot(self.np, self, cfg, color)
+
+    # Estado
+    def pos(self):
+        p = self.np.getPos()
+        return p.x, p.y
+
+    def psi(self):
+        return math.radians(self.np.getH())
+
+    def wz(self):
+        return self.nodo.getAngularVelocity().z
+
+    def colocar(self, x, y, h_deg):
+        self.np.setPosHpr(x, y, self.z0, h_deg, 0, 0)
+        self.nodo.setLinearVelocity(Vec3(0))
+        self.nodo.setAngularVelocity(Vec3(0))
+        self.w = [0.0, 0.0]
+        self.pateador.reset()
+
+    def paso(self, dt, mv_l, mv_r):
+        psi = self.psi()
+        c, s = math.cos(psi), math.sin(psi)
+        v = self.nodo.getLinearVelocity()
+        wz = self.wz()
+        vbx = v.x * c + v.y * s       # velocidad en el marco del robot
+        vby = -v.x * s + v.y * c
+        f_bx = f_by = t_z = 0.0
+
+        for i, mv in enumerate((mv_l, mv_r)):
+            rx, ry = self.ruedas[i]
+            vcx = vbx - wz * ry       # velocidad del punto de contacto
+            vcy = vby + wz * rx
+            u = sat(mv, 1000) / 1000 * self.vbat
+            tau_v = self.tau_stall * u / self.v_nom
+            tau_f = -self.tau_fric * math.tanh(self.w[i] / 0.5)
+            # Rueda implícita para que sea estable con llantas rígidas
+            w_new = (self.j * self.w[i] + dt * (tau_v + tau_f + self.cs * self.r * vcx)) / \
+                    (self.j + dt * (self.km + self.cs * self.r * self.r))
+            fx = self.cs * (w_new * self.r - vcx)
+            fy = -self.cy * vcy
+            f_max = self.mu * self.n_rueda
+            mag = math.hypot(fx, fy)
+            if mag > f_max:            # círculo de fricción, la llanta patina
+                k = f_max / mag
+                fx *= k
+                fy *= k
+                w_new = (self.j * self.w[i] + dt * (tau_v + tau_f - fx * self.r)) / \
+                        (self.j + dt * self.km)
+            self.w[i] = w_new
+            f_bx += fx
+            f_by += fy
+            t_z += rx * fy - ry * fx
+
+        # Rueda loca, solo rodadura opuesta a su velocidad
+        rx, ry = self.loca
+        vcx, vcy = vbx - wz * ry, vby + wz * rx
+        vc = math.hypot(vcx, vcy)
+        if vc > 1e-5:
+            f = self.crr_loca * self.n_loca * math.tanh(vc / 0.01)
+            fx, fy = -f * vcx / vc, -f * vcy / vc
+            f_bx += fx
+            f_by += fy
+            t_z += rx * fy - ry * fx
+
+        self.nodo.applyCentralForce(Vec3(f_bx * c - f_by * s, f_bx * s + f_by * c, 0))
+        self.nodo.applyTorque(Vec3(0, 0, t_z))
+        self.pateador.paso(dt)
+
+    def contacto_placa(self, balon):
+        """Golpe del yugo. La placa empuja al balón si está frente a ella."""
+        k = self.pateador
+        if k.ext < 1e-3:
+            return
+        px, py = self.pos()
+        psi = self.psi()
+        c, s = math.cos(psi), math.sin(psi)
+        pb = balon.np.getPos()
+        dx, dy = pb.x - px, pb.y - py
+        bx = dx * c + dy * s
+        by = -dx * s + dy * c
+        x_placa = self.lado / 2 + k.ext
+        if bx < self.lado / 2 or abs(by) > self.placa_ancho / 2 + balon.r * 0.5:
+            return
+        if bx - balon.r >= x_placa:
+            return
+        # Velocidad del balón relativa al punto de la placa, en X del robot
+        v = self.nodo.getLinearVelocity()
+        wz = self.wz()
+        vb = balon.nodo.getLinearVelocity()
+        vpx = v.x - wz * by * c - wz * bx * s   # v + w x r en el mundo, r = (bx, by) del robot
+        vpy = v.y - wz * by * s + wz * bx * c
+        v_rel = (vb.x - vpx) * c + (vb.y - vpy) * s
+        # El balón no atraviesa la placa
+        nx = x_placa + balon.r
+        balon.np.setPos(px + nx * c - by * s, py + nx * s + by * c, pb.z)
+        if v_rel < k.vel:
+            dv = (k.vel - v_rel) * (1 + self.e_placa)
+            balon.nodo.setLinearVelocity(Vec3(vb.x + dv * c, vb.y + dv * s, vb.z))
+            # Reacción sobre el robot
+            j = balon.m * dv
+            self.nodo.applyCentralImpulse(Vec3(-j * c, -j * s, 0))
+
+    def actualizar_visual(self):
+        self.np_placa.setX(self.lado / 2 + self.pateador.ext - self.np_placa.getPythonTag('grueso') / 2)

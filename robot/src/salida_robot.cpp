@@ -20,10 +20,10 @@
 #define INV_L         0
 #define INV_R         0
 
-// Canal del TB6612 para el yugo. TODO confirmar si es A (U16) o B (U3)
-#define PIN_K_PWM     PIN_PWMA
-#define PIN_K_IN1     PIN_AIN1
-#define PIN_K_IN2     PIN_AIN2
+// Canal del TB6612 para el yugo, B (U3). TODO confirmar en el robot
+#define PIN_K_PWM     PIN_PWMB
+#define PIN_K_IN1     PIN_BIN1
+#define PIN_K_IN2     PIN_BIN2
 #define PCT_KICK      70        // PWM maximo del motor TT
 
 static bool     pateando = false;

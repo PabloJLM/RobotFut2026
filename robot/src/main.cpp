@@ -1,5 +1,5 @@
 // Firmware del robot Robofut 2026, PCB de control ESP32-S3
-// Fase 1, enlace con failsafe. Mezcla y rampa calculadas, sin manejar drivers.
+// Fase 2 y 3, enlace con failsafe, llantas y golpe. La IMU va en la fase 5.
 #include <Arduino.h>
 #include <WiFi.h>
 #include "protocol.h"

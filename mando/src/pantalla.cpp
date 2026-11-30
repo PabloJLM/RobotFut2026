@@ -160,6 +160,11 @@ void pantalla_menu(uint8_t item, const config_t *c, bool rf_ok, const pkt_robot_
             if (rf_ok && (r->flags & RF_CALIBRANDO)) oled.print("Calibrando...");
             else oled.printf("Calibrar IMU %s", (rf_ok && (r->flags & RF_IMU_OK)) ? "ok" : "--");
             break;
+        case IT_TRIM:
+            if (rf_ok) oled.printf("Ajuste A%+d R%+d", r->trim_adel, r->trim_atras);
+            else       oled.print("Ajuste manual");
+            break;
+        case IT_AUTO:  oled.print("Auto ajuste IMU"); break;
         case IT_OTA:   oled.print("Modo OTA"); break;
         }
     }
@@ -192,6 +197,68 @@ void pantalla_buscar()
     }
     oled.setCursor(0, FILA(N_FILAS - 1));
     oled.print("UP sig  DOWN guardar");
+    liston();
+    oled.display();
+}
+
+// Por ciento de duty de cada llanta con el trim t, igual que robot/src/trim.cpp
+static int duty_l(int8_t t) { return t > 0 ? 100 - t : 100; }
+static int duty_r(int8_t t) { return t < 0 ? 100 + t : 100; }
+
+// Ajuste manual. Se maneja con el joystick sin asistencia. UP y DOWN corrigen
+// el sentido marcado, que es el ultimo en que se movio el robot.
+void pantalla_trim(bool rf_ok, const pkt_robot_t *r, bool adel)
+{
+    bool enlace = rf_ok && (r->flags & RF_ENLACE);
+    oled.clearDisplay();
+    oled.setCursor(0, FILA(0));
+    oled.print("AJUSTE MANUAL");
+    if (!enlace) {
+        oled.setCursor(0, FILA(2));
+        oled.print("SIN RF");
+    } else {
+        // Duty de cada llanta en por ciento. El trim positivo frena la izquierda.
+        oled.setCursor(0, FILA(1));
+        oled.printf("%sAdel  L%3d R%3d", adel ? ">" : " ", duty_l(r->trim_adel), duty_r(r->trim_adel));
+        oled.setCursor(0, FILA(2));
+        oled.printf("%sAtras L%3d R%3d", adel ? " " : ">", duty_l(r->trim_atras), duty_r(r->trim_atras));
+        oled.setCursor(0, FILA(3));
+        if (r->flags & RF_IMU_OK) oled.printf("gz %+5.1f dps", r->gz * 0.1f);
+        else                      oled.print("gz --, IMU sin cal");
+    }
+    oled.setCursor(0, FILA(4));
+    oled.print("UP izq  DOWN der");
+    liston();
+    oled.display();
+}
+
+// Auto ajuste. El robot va adelante y atras solo, hay que dejarle espacio.
+void pantalla_auto(bool rf_ok, const pkt_robot_t *r)
+{
+    bool enlace = rf_ok && (r->flags & RF_ENLACE);
+    oled.clearDisplay();
+    oled.setCursor(0, FILA(0));
+    oled.print("AUTO AJUSTE");
+    oled.setCursor(0, FILA(1));
+    if (!enlace) oled.print("SIN RF");
+    else switch (r->auto_est) {
+        case AUTO_ADEL:    oled.printf("Adelante, vuelta %u", r->auto_iter + 1); break;
+        case AUTO_ATRAS:   oled.printf("Atras, vuelta %u", r->auto_iter + 1); break;
+        case AUTO_OK:      oled.print("LISTO, va recto"); break;
+        case AUTO_NO_CONV: oled.print("Sin converger"); break;
+        case AUTO_SIN_IMU: oled.print("Sin IMU, calibra"); break;
+        default:           oled.print("Esperando robot"); break;
+    }
+    if (enlace) {
+        oled.setCursor(0, FILA(2));
+        oled.printf("Ad %d/%d At %d/%d", duty_l(r->trim_adel), duty_r(r->trim_adel),
+                    duty_l(r->trim_atras), duty_r(r->trim_atras));
+        oled.setCursor(0, FILA(3));
+        if (r->flags & RF_IMU_OK) oled.printf("gz %+5.1f dps", r->gz * 0.1f);
+        else                      oled.print("IMU sin calibrar");
+    }
+    oled.setCursor(0, FILA(4));
+    oled.print("UP+DOWN 1s salir");
     liston();
     oled.display();
 }

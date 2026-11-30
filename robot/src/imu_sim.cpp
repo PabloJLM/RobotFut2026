@@ -44,4 +44,7 @@ bool imu_leer(imu_t *d)
     *d = dato;
     return hay && (millis() - t_dato < T_IMU_MS);
 }
+void imu_calibrar()
+{
+}
 #endif

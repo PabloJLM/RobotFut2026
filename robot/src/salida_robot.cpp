@@ -10,11 +10,20 @@
 #include "control.h"
 #include "pines.h"
 #include "log.h"
+#include "imu.h"
+#include "trim.h"
 
 #define F_PWM_RUEDA   20000     // Hz, arriba del rango audible
 #define F_PWM_KICK    20000
 #define RES_PWM       10        // bits, duty 0 a 1023
 #define DUTY_MAX      ((1 << RES_PWM) - 1)
+
+// Zona muerta del motor. Abajo de PCT_MIN la llanta no arranca, asi que
+// cualquier mv distinto de cero se lleva al rango DUTY_MIN a DUTY_MAX.
+// Sin esto la llanta lenta de una curva se queda quieta y el robot pivotea.
+// En el simulador no hace falta porque el motor virtual no tiene zona muerta.
+#define PCT_MIN       25        // TODO medir el duty donde arranca cada llanta
+#define DUTY_MIN      (DUTY_MAX * PCT_MIN / 100)
 
 // Si una llanta gira al reves, poner su INV en 1
 #define INV_L         0
@@ -33,7 +42,7 @@ static void rueda(uint8_t pin_in1, uint8_t pin_in2, uint8_t pin_inh, int mv, boo
 {
     if (mv > MV_MAX)  mv = MV_MAX;
     if (mv < -MV_MAX) mv = -MV_MAX;
-    uint32_t duty = (uint32_t)abs(mv) * DUTY_MAX / MV_MAX;
+    uint32_t duty = DUTY_MIN + (uint32_t)abs(mv) * (DUTY_MAX - DUTY_MIN) / MV_MAX;
 
     digitalWrite(pin_inh, hab ? HIGH : LOW);
     if (!hab || mv == 0) {
@@ -84,6 +93,10 @@ void salida_init()
 void salida_motores(int mv_l, int mv_r, uint8_t flags, uint8_t nivel)
 {
     bool hab = !(flags & SF_FAILSAFE);
+    // Trim por llanta y sentido (trim.h), antes de invertir el cableado.
+    // Va aqui y no en la mezcla para que corrija en relativo, en cancha y en
+    // el auto ajuste, y para que el simulador siga igual.
+    trim_aplicar(&mv_l, &mv_r);
     if (INV_L) mv_l = -mv_l;
     if (INV_R) mv_r = -mv_r;
     rueda(PIN_M1_IN1, PIN_M1_IN2, PIN_M1_INH, mv_l, hab);
@@ -108,6 +121,7 @@ void salida_golpe(uint16_t kick_ms)
 
 void salida_calibrar()
 {
-    LOG("calibrar IMU");            // TODO fase 5, mandar 0x43 por el UART de la IMU
+    LOG("calibrar IMU");
+    imu_calibrar();
 }
 #endif

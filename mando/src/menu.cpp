@@ -78,6 +78,12 @@ menu_accion_t menu_actualizar(const entradas_t *e, config_t *c, bool up_corto, b
     case IT_CAL:
         if (flanco && dx > 0) return MENU_CAL;
         break;
+    case IT_TRIM:
+        if (flanco && dx > 0) return MENU_TRIM;
+        break;
+    case IT_AUTO:
+        if (flanco && dx > 0) return MENU_AUTO;
+        break;
     case IT_INVX:
         if (flanco) c->inv_x = !c->inv_x;
         break;

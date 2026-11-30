@@ -15,7 +15,7 @@
 #define T_OLED_MS   100
 #define T_TELEM_MS  600     // tres paquetes de telemetria perdidos
 
-typedef enum { MODO_JUEGO, MODO_MENU, MODO_BUSCAR, MODO_OTA } modo_t;
+typedef enum { MODO_JUEGO, MODO_MENU, MODO_BUSCAR, MODO_OTA, MODO_TRIM, MODO_AUTO } modo_t;
 
 static modo_t      modo = MODO_JUEGO;
 static config_t    cfg;
@@ -32,6 +32,7 @@ static bool     combo_usado = false;     // el combo ya actuo, espera soltar los
 static bool     down_cancelado = false;  // UP se presiono mientras DOWN estaba abajo
 static bool     up_sucio = false;        // el otro boton se toco durante la pulsacion
 static bool     down_sucio = false;
+static bool     trim_adel_sel = true;    // ajuste manual, true corrige adelante
 
 // UP y DOWN juntos por T_COMBO_MS. Actua una sola vez por pulsacion.
 static void revisar_combo(uint32_t ahora)
@@ -49,8 +50,8 @@ static void revisar_combo(uint32_t ahora)
             } else if (modo == MODO_MENU) {
                 config_guardar(&cfg);
                 modo = MODO_JUEGO;
-            } else if (modo == MODO_BUSCAR) {
-                modo = MODO_MENU;
+            } else if (modo == MODO_BUSCAR || modo == MODO_TRIM || modo == MODO_AUTO) {
+                modo = MODO_MENU;           // al salir de auto el robot se detiene solo
             } else {
                 ESP.restart();          // salir de OTA es reiniciar
             }
@@ -95,6 +96,21 @@ static void botones_cortos(bool *up_corto, bool *down_corto)
     *down_corto = !ent.down && ent_ant.down && !down_sucio;
 }
 
+// Ajuste manual. El sentido a corregir es el ultimo en que se movio el robot.
+// UP lleva la trayectoria a la izquierda y DOWN a la derecha, TRIM_PASO por pulsacion.
+static void botones_trim(bool up_corto, bool down_corto)
+{
+    if (tx.y > 0) trim_adel_sel = true;
+    if (tx.y < 0) trim_adel_sel = false;
+    uint8_t cmd = 0;
+    if (up_corto)   cmd = trim_adel_sel ? TRIM_ADEL_IZQ : TRIM_ATRAS_IZQ;
+    if (down_corto) cmd = trim_adel_sel ? TRIM_ADEL_DER : TRIM_ATRAS_DER;
+    if (cmd) {
+        tx.trim_cmd = cmd;
+        tx.trim_id++;
+    }
+}
+
 // Apunta el enlace al robot activo del diccionario
 static void usar_robot_activo()
 {
@@ -125,7 +141,8 @@ static void enviar(uint32_t ahora)
     if (ahora - t_tx < T_TX_MANDO_MS) return;
     t_tx = ahora;
 
-    bool juego = (modo == MODO_JUEGO);
+    // En el ajuste manual se maneja igual que en juego
+    bool juego = (modo == MODO_JUEGO || modo == MODO_TRIM);
     tx.ver    = PROTO_VER;
     tx.seq++;
     tx.x      = juego ? ent.x : 0;      // en el menu el robot queda quieto
@@ -135,6 +152,7 @@ static void enviar(uint32_t ahora)
     tx.nivel  = cfg.nivel;
     tx.asist  = cfg.asist;
     tx.control = cfg.control;
+    tx.trim_modo = (modo == MODO_TRIM) ? TRIM_MANUAL : (modo == MODO_AUTO) ? TRIM_AUTO : TRIM_NORMAL;
     enlace_enviar(&tx);
 }
 
@@ -181,6 +199,13 @@ void loop()
                 modo = MODO_BUSCAR;
                 up_corto = false;           // que la misma pulsacion no actue en buscar
                 down_corto = false;
+            } else if (acc == MENU_TRIM) {
+                trim_adel_sel = true;
+                modo = MODO_TRIM;
+                up_corto = false;
+                down_corto = false;
+            } else if (acc == MENU_AUTO) {
+                modo = MODO_AUTO;
             } else if (acc == MENU_OTA) {
                 config_guardar(&cfg);
                 ota_iniciar();
@@ -197,6 +222,7 @@ void loop()
                 modo = MODO_MENU;
             }
         }
+        if (modo == MODO_TRIM) botones_trim(up_corto, down_corto);
         if (modo != MODO_OTA) {
             procesar_rx();
             enviar(ahora);
@@ -209,6 +235,8 @@ void loop()
         if (modo == MODO_JUEGO)       pantalla_juego(rf_ok, &telem, &cfg);
         else if (modo == MODO_MENU)   pantalla_menu(menu_item(), &cfg, rf_ok, &telem, ent.x, ent.y);
         else if (modo == MODO_BUSCAR) pantalla_buscar();
+        else if (modo == MODO_TRIM)   pantalla_trim(rf_ok, &telem, trim_adel_sel);
+        else if (modo == MODO_AUTO)   pantalla_auto(rf_ok, &telem);
         else                          pantalla_ota();
     }
 

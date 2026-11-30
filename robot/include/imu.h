@@ -20,3 +20,5 @@ typedef struct {
 void imu_actualizar();
 // Copia el ultimo dato. false si no hay o es viejo.
 bool imu_leer(imu_t *d);
+// Manda el comando de calibrar a la IMU real. En robot_sim lo hace la linea C.
+void imu_calibrar();

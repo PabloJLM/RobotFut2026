@@ -50,8 +50,8 @@ menu_accion_t menu_actualizar(const entradas_t *e, config_t *c, bool up_corto, b
     switch (item) {
     case IT_TKICK: {
         int t = c->t_kick + dx * T_KICK_PASO_MS;
-        if (vuelta && t > T_KICK_MAX_MS) t = T_KICK_MIN_MS;
-        c->t_kick = constrain(t, T_KICK_MIN_MS, T_KICK_MAX_MS);
+        if (vuelta && t > T_KICK_MENU_MAX) t = T_KICK_MIN_MS;
+        c->t_kick = constrain(t, T_KICK_MIN_MS, T_KICK_MENU_MAX);
         break;
     }
     case IT_NIVEL: {

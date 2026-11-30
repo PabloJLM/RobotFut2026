@@ -16,7 +16,7 @@ void config_cargar(config_t *c)
     prefs.end();
 
     // Por si la NVS trae valores fuera de rango
-    c->t_kick = constrain(c->t_kick, T_KICK_MIN_MS, T_KICK_MAX_MS);
+    c->t_kick = constrain(c->t_kick, T_KICK_MIN_MS, T_KICK_MENU_MAX);
     if (c->nivel >= N_NIVELES) c->nivel = 0;
     c->asist = c->asist ? 1 : 0;
     c->inv_x = c->inv_x ? 1 : 0;

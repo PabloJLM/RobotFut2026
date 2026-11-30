@@ -2,7 +2,8 @@
 #include <stdint.h>
 
 #define T_KICK_DEF_MS   300
-#define T_KICK_PASO_MS  50
+#define T_KICK_PASO_MS  10
+#define T_KICK_MENU_MAX 500     // tope del menu, el robot recorta aparte a T_KICK_MAX_MS
 
 typedef struct {
     uint16_t t_kick;    // ms

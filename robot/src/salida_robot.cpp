@@ -18,7 +18,7 @@
 
 // Si una llanta gira al reves, poner su INV en 1
 #define INV_L         0
-#define INV_R         0
+#define INV_R         1
 
 // Canal del TB6612 para el yugo, B (U3). TODO confirmar en el robot
 #define PIN_K_PWM     PIN_PWMB

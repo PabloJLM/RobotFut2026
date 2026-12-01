@@ -67,7 +67,7 @@ static void flecha(int16_t yaw_cd)
     }
 }
 
-void pantalla_juego(bool rf_ok, const pkt_robot_t *r, const config_t *c)
+void pantalla_juego(bool rf_ok, const pkt_robot_t *r, const config_t *c, bool yugo)
 {
     oled.clearDisplay();
 
@@ -108,7 +108,7 @@ void pantalla_juego(bool rf_ok, const pkt_robot_t *r, const config_t *c)
     else if (enlace && (r->flags & RF_CANCHA))  oled.print(" CAN");
     else                                        oled.print(" can");
     oled.setCursor(x, FILA(2));
-    oled.printf("K %u ms", c->t_kick);
+    oled.print(yugo ? "YUGO ON" : "Yugo off");
     oled.setCursor(x, FILA(3));
     if (enlace && (r->flags & RF_CALIBRANDO)) {
         oled.print("CAL...");

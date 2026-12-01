@@ -22,7 +22,7 @@ static const uint8_t MAC_BROADCAST[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 
 #define T_KICK_MIN_MS    50
 #define T_KICK_MAX_MS    1500   // el robot recorta a este valor
-#define N_NIVELES        3      // niveles de velocidad, 0 a N_NIVELES - 1
+#define N_NIVELES        4      // niveles de velocidad, 0 a N_NIVELES - 1
 
 // Modo de control en pkt_mando_t.control
 #define CTRL_RELATIVO    0      // adelante es hacia donde mira el robot
@@ -30,7 +30,8 @@ static const uint8_t MAC_BROADCAST[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 
 // Botones en pkt_mando_t.btn
 #define BTN_UP           0x01
-#define BTN_DOWN         0x02
+#define BTN_DOWN         0x02   // sostenido en el juego, giros fuertes
+#define BTN_YUGO         0x04   // estado del yugo, 1 encendido, lo conmuta UP
 
 // Banderas en pkt_robot_t.flags
 #define RF_ASIST         0x01   // asistencia de rumbo activa en este momento

@@ -4,7 +4,7 @@
 #include "protocol.h"
 
 // Porcentaje de velocidad maxima por nivel. TODO ajustar con el robot real
-static const int pct[N_NIVELES] = {40, 70, 100};
+static const int pct[N_NIVELES] = {40, 60, 80, 100};
 
 int nivel_pct(uint8_t nivel)
 {
@@ -16,11 +16,15 @@ int nivel_pct(uint8_t nivel)
 // desde adelante, cada 22.5 grados. TODO ajustar con el robot real.
 //   0 recto, 45 diagonal curva suave, 90 de lado gira en su lugar
 #define N_CURVA  5
-static const float k_int[N_CURVA] = {100.0f, 85.0f, 60.0f, 15.0f, -100.0f};
+static const float k_fuerte[N_CURVA] = {100.0f, 85.0f, 60.0f, 15.0f, -100.0f};
+// Curva suave, es la normal. La llanta interior nunca baja de 30 por ciento,
+// asi no hay giros diferenciales bruscos ni giro en su lugar.
+static const float k_suave[N_CURVA]  = {100.0f, 92.0f, 78.0f, 55.0f, 30.0f};
 
 // Interpola la tabla para th entre 0 y 90 grados
-static float interior(float th)
+static float interior(float th, bool fuerte)
 {
+    const float *k_int = fuerte ? k_fuerte : k_suave;
     float p = th / 22.5f;
     int i = (int)p;
     if (i >= N_CURVA - 1) return k_int[N_CURVA - 1];
@@ -38,7 +42,7 @@ static float interior(float th)
 // Probado en el robot, el giro y las curvas salian al reves, por eso se invierte x
 #define INV_GIRO  1
 
-void mezcla(int8_t x, int8_t y, uint8_t nivel, int *sp_l, int *sp_r)
+void mezcla(int8_t x, int8_t y, uint8_t nivel, bool fuerte, int *sp_l, int *sp_r)
 {
     if (INV_GIRO) x = (x == -128) ? 127 : -x;
     float mag = sqrtf((float)x * x + (float)y * y);
@@ -50,7 +54,7 @@ void mezcla(int8_t x, int8_t y, uint8_t nivel, int *sp_l, int *sp_r)
     if (mag > 127.0f) mag = 127.0f;
     float th = atan2f(fabsf((float)x), fabsf((float)y)) * 180.0f / (float)M_PI;
     float ext = mag;
-    float in = mag * interior(th) / 100.0f;
+    float in = mag * interior(th, fuerte) / 100.0f;
     float l, r;
     if (y >= 0) {
         l = (x >= 0) ? ext : in;

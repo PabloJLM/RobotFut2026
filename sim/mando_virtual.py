@@ -10,7 +10,7 @@ y la lógica del robot, robot/src/main.cpp, control.cpp y cancha.cpp.
 """
 import math
 
-N_NIVELES = 3
+N_NIVELES = 4
 T_KICK_MIN, T_KICK_MAX, T_KICK_PASO = 50, 1500, 50
 T_COMBO = 1.0       # s, UP y DOWN juntos
 T_REP = 0.25        # s, repetición al mantener el joystick en el menú

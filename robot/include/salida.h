@@ -10,7 +10,7 @@
 void salida_init();
 // Se llama cada ciclo de 20 ms con las ordenes finales
 void salida_motores(int mv_l, int mv_r, uint8_t flags, uint8_t nivel);
-// Evento al iniciar un golpe
-void salida_golpe(uint16_t kick_ms);
+// Enciende o apaga el yugo, sigue encendido hasta que se apague
+void salida_yugo(bool on);
 // Evento para pedir calibrar la IMU
 void salida_calibrar();

@@ -26,6 +26,8 @@ static pkt_robot_t telem = {};            // ultima telemetria del robot activo
 static uint32_t    t_telem = 0;
 static bool        hay_telem = false;
 
+static bool     yugo_on = false;          // el yugo se enciende y apaga con UP
+static bool     giro_con_down = false;    // se giro con DOWN sostenido, no cambia el nivel
 static uint32_t t_tx = 0, t_oled = 0, t_combo = 0;
 static bool     combo_activo = false;
 static bool     combo_usado = false;     // el combo ya actuo, espera soltar los dos
@@ -66,15 +68,19 @@ static void revisar_combo(uint32_t ahora)
 // si en algun momento se presiono UP, para no chocar con el combo del menu.
 static void botones_juego()
 {
-    if (ent.down && !ent_ant.down) down_cancelado = ent.up;
+    if (ent.down && !ent_ant.down) {
+        down_cancelado = ent.up;
+        giro_con_down = false;
+    }
+    if (ent.down && (ent.x != 0 || ent.y != 0)) giro_con_down = true;
     if (ent.up && ent.down) down_cancelado = true;
     if (modo != MODO_JUEGO || combo_usado) return;
 
     if (ent.up && !ent_ant.up && !ent.down) {
-        tx.kick_id++;
+        yugo_on = !yugo_on;
     }
     if (!ent.down && ent_ant.down) {
-        if (!down_cancelado) {
+        if (!down_cancelado && !giro_con_down) {
             cfg.nivel = (cfg.nivel + 1) % N_NIVELES;
             config_guardar(&cfg);
         }
@@ -147,7 +153,8 @@ static void enviar(uint32_t ahora)
     tx.seq++;
     tx.x      = juego ? ent.x : 0;      // en el menu el robot queda quieto
     tx.y      = juego ? ent.y : 0;
-    tx.btn    = juego ? ((ent.up ? BTN_UP : 0) | (ent.down ? BTN_DOWN : 0)) : 0;
+    tx.btn    = (juego ? ((ent.up ? BTN_UP : 0) | (ent.down ? BTN_DOWN : 0)) : 0)
+              | (yugo_on ? BTN_YUGO : 0);
     tx.t_kick = cfg.t_kick;
     tx.nivel  = cfg.nivel;
     tx.asist  = cfg.asist;
@@ -232,7 +239,7 @@ void loop()
     if (ahora - t_oled >= T_OLED_MS) {
         t_oled = ahora;
         bool rf_ok = hay_telem && (millis() - t_telem < T_TELEM_MS);  // t_telem puede ser posterior a ahora
-        if (modo == MODO_JUEGO)       pantalla_juego(rf_ok, &telem, &cfg);
+        if (modo == MODO_JUEGO)       pantalla_juego(rf_ok, &telem, &cfg, yugo_on);
         else if (modo == MODO_MENU)   pantalla_menu(menu_item(), &cfg, rf_ok, &telem, ent.x, ent.y);
         else if (modo == MODO_BUSCAR) pantalla_buscar();
         else if (modo == MODO_TRIM)   pantalla_trim(rf_ok, &telem, trim_adel_sel);

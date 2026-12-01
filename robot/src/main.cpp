@@ -27,7 +27,6 @@ static uint8_t  trim_modo_ant = TRIM_NORMAL;
 static float    gz_tel = 0.0f;
 static bool     ajustando = false;   // el mando esta en ajuste de llantas, telemetria mas rapida
 static bool     golpeando = false;
-static uint32_t t_golpe = 0, t_kick = 0;
 static uint32_t t_ciclo = 0, t_tel = 0, t_log = 0, t_ble = 0;
 static int8_t   log_x = 0, log_y = 0;
 static uint8_t  log_ctrl = 0, log_asist = 0;
@@ -36,17 +35,11 @@ static uint8_t  log_ctrl = 0, log_asist = 0;
 // asi no golpea ni calibra solo por vincularse o reconectarse.
 static void eventos(const pkt_mando_t *c, uint32_t ahora)
 {
-    if (golpeando && (ahora - t_golpe >= t_kick)) {
-        golpeando = false;
-    }
-    if (c->kick_id != kick_ref) {
-        kick_ref = c->kick_id;
-        if (!golpeando) {           // otro golpe durante uno se ignora
-            t_kick = c->t_kick > T_KICK_MAX_MS ? T_KICK_MAX_MS : c->t_kick;
-            t_golpe = ahora;
-            golpeando = true;
-            salida_golpe(t_kick);
-        }
+    // El yugo sigue el estado que manda el mando, sin tiempo
+    bool yugo = c->btn & BTN_YUGO;
+    if (yugo != golpeando) {
+        golpeando = yugo;
+        salida_yugo(yugo);
     }
     if (c->cal_id != cal_ref) {
         cal_ref = c->cal_id;
@@ -92,6 +85,10 @@ static void ciclo(uint32_t ahora)
     bool en_cancha = false, asist = false;
     if (!ok) {
         failsafe = true;
+        if (golpeando) {            // sin mando el yugo se apaga
+            golpeando = false;
+            salida_yugo(false);
+        }
         mv_l = 0;                   // failsafe, a cero sin rampa
         mv_r = 0;
         cancha_reset();
@@ -136,14 +133,14 @@ static void ciclo(uint32_t ahora)
                 cancha(c.x, c.y, c.nivel, im.yaw, im.gz, &sp_l, &sp_r);
             } else {
                 cancha_reset();
-                mezcla(c.x, c.y, c.nivel, &sp_l, &sp_r);
+                mezcla(c.x, c.y, c.nivel, c.btn & BTN_DOWN, &sp_l, &sp_r);
             }
             // Asistencia en relativo con el toggle del mando y la IMU calibrada.
             // Solo con Y distinta de cero y X en zona muerta, el mando ya aplica
             // la zona muerta, asi que X en zona muerta es x == 0.
             // En cancha el rumbo ya lo controla cancha() con la IMU.
             // En ajuste manual va apagada para ver el robot sin correccion.
-            asist = c.asist && c.trim_modo == TRIM_NORMAL && imu_ok && !en_cancha
+            asist = c.trim_modo == TRIM_NORMAL && imu_ok && !en_cancha
                     && c.y != 0 && c.x == 0;
             if (asist) asistencia(im.yaw, im.gz, &sp_l, &sp_r);
             else       asistencia_reset();

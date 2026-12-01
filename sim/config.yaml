@@ -87,7 +87,7 @@ teclado:                   # modo sin serial, mando virtual como el real
   asist: true
   control: relativo        # relativo o cancha
   # Constantes del firmware del robot, robot/src/control.cpp, control.h y cancha.h
-  nivel_pct: [40, 70, 100]
+  nivel_pct: [40, 60, 80, 100]
   kv_giro: 70              # por ciento que el avance le quita al giro
   paso_rampa: 60           # mv por ciclo de 20 ms
   kp_rumbo: 12.0           # mv por grado

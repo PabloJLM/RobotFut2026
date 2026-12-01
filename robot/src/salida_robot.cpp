@@ -26,8 +26,8 @@
 #define DUTY_MIN      (DUTY_MAX * PCT_MIN / 100)
 
 // Si una llanta gira al reves, poner su INV en 1
-#define INV_L         0
-#define INV_R         1
+#define INV_L         1
+#define INV_R         0
 
 // Canal del TB6612 para el yugo, B (U3). TODO confirmar en el robot
 #define PIN_K_PWM     PIN_PWMB
@@ -35,8 +35,6 @@
 #define PIN_K_IN2     PIN_BIN2
 #define PCT_KICK      70        // PWM maximo del motor TT
 
-static bool     pateando = false;
-static uint32_t t_ini_kick = 0, t_kick = 0;
 
 static void rueda(uint8_t pin_in1, uint8_t pin_in2, uint8_t pin_inh, int mv, bool hab)
 {
@@ -63,7 +61,6 @@ static void kick_freno()
     ledcWrite(PIN_K_PWM, 0);
     digitalWrite(PIN_K_IN1, HIGH);
     digitalWrite(PIN_K_IN2, HIGH);
-    pateando = false;
 }
 
 void salida_init()
@@ -89,7 +86,6 @@ void salida_init()
     digitalWrite(PIN_STBY, HIGH);
 }
 
-// Se llama cada 20 ms, asi que el golpe dura t_kick con unos 20 ms de error
 void salida_motores(int mv_l, int mv_r, uint8_t flags, uint8_t nivel)
 {
     bool hab = !(flags & SF_FAILSAFE);
@@ -102,20 +98,18 @@ void salida_motores(int mv_l, int mv_r, uint8_t flags, uint8_t nivel)
     rueda(PIN_M1_IN1, PIN_M1_IN2, PIN_M1_INH, mv_l, hab);
     rueda(PIN_M2_IN1, PIN_M2_IN2, PIN_M2_INH, mv_r, hab);
 
-    // El golpe se corta al cumplir el tiempo o si se pierde el enlace
-    if (pateando && (!hab || millis() - t_ini_kick >= t_kick)) {
-        kick_freno();
-    }
+    if (!hab) kick_freno();         // sin enlace el yugo se frena
 }
 
-void salida_golpe(uint16_t kick_ms)
+void salida_yugo(bool on)
 {
-    LOG("golpe %u ms", kick_ms);
-    t_kick = kick_ms;
-    t_ini_kick = millis();
-    pateando = true;
-    digitalWrite(PIN_K_IN1, HIGH);
-    digitalWrite(PIN_K_IN2, LOW);
+    LOG("yugo %d", on);
+    if (!on) {
+        kick_freno();
+        return;
+    }
+    digitalWrite(PIN_K_IN1, LOW);
+    digitalWrite(PIN_K_IN2, HIGH);
     ledcWrite(PIN_K_PWM, DUTY_MAX * PCT_KICK / 100);
 }
 

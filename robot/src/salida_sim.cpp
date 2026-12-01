@@ -15,9 +15,10 @@ void salida_motores(int mv_l, int mv_r, uint8_t flags, uint8_t nivel)
     Serial.printf("S,%u,%d,%d,%u,%u\n", seq++, mv_l, mv_r, flags, nivel);
 }
 
-void salida_golpe(uint16_t kick_ms)
+void salida_yugo(bool on)
 {
-    Serial.printf("K,%u\n", kick_ms);
+    // El simulador solo entiende golpes por tiempo, encendido manda uno largo
+    if (on) Serial.printf("K,%u\n", 1500);
 }
 
 void salida_calibrar()

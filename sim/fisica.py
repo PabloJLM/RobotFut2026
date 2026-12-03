@@ -7,7 +7,8 @@ la rodadura del balón y el golpe del yugo se calculan aquí en cada paso.
 """
 import math
 
-from panda3d.core import Vec3, Point3
+import numpy as np
+from panda3d.core import Vec3, Point3, TransformState
 from panda3d.bullet import (BulletWorld, BulletPlaneShape, BulletBoxShape,
                             BulletSphereShape, BulletRigidBodyNode)
 
@@ -183,7 +184,8 @@ class Pateador:
 class Robot:
     """Robot de tracción diferencial con modelo de motor DC y agarre de llantas."""
 
-    def __init__(self, mundo, cfg, nombre, color):
+    def __init__(self, mundo, cfg, nombre, color, modelo=None):
+        """modelo es la ruta de una malla de convertir_step.py, solo dibujo."""
         rc, mc = cfg['robot'], cfg['motor']
         self.lado = rc['lado']
         self.alto = rc['alto']
@@ -208,7 +210,12 @@ class Robot:
         self.e_placa = cfg['pateador']['restitucion']
 
         self.nodo = BulletRigidBodyNode(nombre)
-        self.nodo.addShape(BulletBoxShape(Vec3(self.lado / 2, self.lado / 2, self.alto / 2)))
+        self.x_placa0 = self.lado / 2         # cara de la placa con el yugo retraído
+        self.paleta_rot = False               # True con el STEP, la paleta gira en vez de deslizar
+        if modelo:
+            self._colision_step(modelo)
+        else:
+            self.nodo.addShape(BulletBoxShape(Vec3(self.lado / 2, self.lado / 2, self.alto / 2)))
         self.nodo.setMass(self.m)
         if rc.get('iz') and hasattr(self.nodo, 'setInertia'):
             self.nodo.setInertia(Vec3(rc['iz'], rc['iz'], rc['iz']))
@@ -219,7 +226,35 @@ class Robot:
         self.nodo.setDeactivationEnabled(False)
         self.np = mundo.render.attachNewNode(self.nodo)
         mundo.world.attachRigidBody(self.nodo)
-        self.np_placa = graficos.modelo_robot(self.np, self, cfg, color)
+        if modelo:
+            self.np_placa = graficos.modelo_step(self.np, self, modelo, color)
+        else:
+            self.np_placa = graficos.modelo_robot(self.np, self, cfg, color)
+
+    def _colision_step(self, ruta):
+        """Colisión del robot del STEP. La paleta es el fondo de la cavidad frontal.
+
+        Un bloque trasero llega hasta la cara de la paleta retraída y dos paredes laterales
+        forman la cavidad donde entra el balón. La paleta sale de ahí con el yugo y el
+        golpe se resuelve en contacto_placa.
+        """
+        d = np.load(ruta)
+        pal, car = d['paleta_v'], d['carroceria_v']
+        self.x_placa0 = float(pal[:, 0].max())
+        (self.piv_x, self.piv_z, self.pal_h0, self.pal_h1, self.pal_grueso,
+         self.placa_ancho) = graficos.geometria_paleta(pal)
+        self.paleta_rot = True
+        x_atras, x_frente = float(car[:, 0].min()), float(car[:, 0].max())
+        y_max = float(car[:, 1].max())
+        pared = 0.010
+        hz = self.alto / 2
+
+        def caja_en(x0, x1, y0, y1):
+            self.nodo.addShape(BulletBoxShape(Vec3((x1 - x0) / 2, (y1 - y0) / 2, hz)),
+                               TransformState.makePos(Vec3((x0 + x1) / 2, (y0 + y1) / 2, 0)))
+        caja_en(x_atras, self.x_placa0, -y_max, y_max)
+        caja_en(self.x_placa0, x_frente, y_max - pared, y_max)
+        caja_en(self.x_placa0, x_frente, -y_max, -y_max + pared)
 
     # Estado
     def pos(self):
@@ -291,6 +326,9 @@ class Robot:
     def contacto_placa(self, balon):
         """Golpe del yugo. La placa empuja al balón si está frente a ella."""
         k = self.pateador
+        if self.paleta_rot:
+            self._contacto_paleta(balon)
+            return
         if k.ext < 1e-3:
             return
         px, py = self.pos()
@@ -300,8 +338,8 @@ class Robot:
         dx, dy = pb.x - px, pb.y - py
         bx = dx * c + dy * s
         by = -dx * s + dy * c
-        x_placa = self.lado / 2 + k.ext
-        if bx < self.lado / 2 or abs(by) > self.placa_ancho / 2 + balon.r * 0.5:
+        x_placa = self.x_placa0 + k.ext
+        if bx < self.x_placa0 or abs(by) > self.placa_ancho / 2 + balon.r * 0.5:
             return
         if bx - balon.r >= x_placa:
             return
@@ -322,5 +360,61 @@ class Robot:
             j = balon.m * dv
             self.nodo.applyCentralImpulse(Vec3(-j * c, -j * s, 0))
 
+    def _contacto_paleta(self, balon):
+        """Paleta que gira con el motor DC. Es un segmento en el plano vertical X, Z del robot,
+        con pivote en los pasadores. El balón rebota contra él con la velocidad del punto de
+        contacto y la restitución de la placa."""
+        a = self.pateador.theta
+        w = self.pateador.w
+        px, pz = self.piv_x, self.piv_z
+        sa, ca = math.sin(a), math.cos(a)
+        # Extremos del segmento, un punto de alto h queda en (px + h sen a, pz + h cos a)
+        ax, az = px + self.pal_h0 * sa, pz + self.pal_h0 * ca
+        bx_, bz_ = px + self.pal_h1 * sa, pz + self.pal_h1 * ca
+        psi = self.psi()
+        c, s = math.cos(psi), math.sin(psi)
+        p0 = self.np.getPos()
+        pb = balon.np.getPos()
+        dx, dy = pb.x - p0.x, pb.y - p0.y
+        cx, cy = dx * c + dy * s, -dx * s + dy * c      # balón en el marco del robot
+        cz = pb.z
+        if abs(cy) > self.placa_ancho / 2 + balon.r * 0.3:
+            return
+        # Punto más cercano del segmento al centro del balón
+        ex, ez = bx_ - ax, bz_ - az
+        t = max(0.0, min(1.0, ((cx - ax) * ex + (cz - az) * ez) / (ex * ex + ez * ez)))
+        qx, qz = ax + t * ex, az + t * ez
+        nx, nz = cx - qx, cz - qz
+        dist = math.hypot(nx, nz)
+        rmin = balon.r + self.pal_grueso / 2
+        if dist >= rmin:
+            return
+        if dist < 1e-6:
+            nx, nz, dist = 1.0, 0.0, 1.0
+        nx, nz = nx / dist, nz / dist
+        # El balón sale de la paleta
+        cx, cz = qx + nx * rmin, qz + nz * rmin
+        balon.np.setPos(p0.x + cx * c - cy * s, p0.y + cx * s + cy * c, cz)
+        # Velocidades en el marco del robot, X y Z
+        v = self.nodo.getLinearVelocity()
+        vb = balon.nodo.getLinearVelocity()
+        vr_x = v.x * c + v.y * s
+        vbx = vb.x * c + vb.y * s
+        vby = -vb.x * s + vb.y * c
+        vpx = vr_x + w * (qz - pz)            # punto de la paleta, gira con w y viaja con el robot
+        vpz = -w * (qx - px)
+        v_rel = (vbx - vpx) * nx + (vb.z - vpz) * nz
+        if v_rel < 0:
+            dv = -(1 + self.e_placa) * v_rel
+            vbx += dv * nx
+            vz = vb.z + dv * nz
+            balon.nodo.setLinearVelocity(Vec3(vbx * c - vby * s, vbx * s + vby * c, vz))
+            # Reacción sobre el robot, solo en el plano
+            j = balon.m * dv * nx
+            self.nodo.applyCentralImpulse(Vec3(-j * c, -j * s, 0))
+
     def actualizar_visual(self):
+        if self.paleta_rot:
+            self.np_placa.setR(math.degrees(self.pateador.theta))
+            return
         self.np_placa.setX(self.lado / 2 + self.pateador.ext - self.np_placa.getPythonTag('grueso') / 2)

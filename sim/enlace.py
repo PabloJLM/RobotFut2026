@@ -1,7 +1,7 @@
 """Enlace serial con la PCB según docs/sim_protocol.md.
 
 Un hilo lee líneas S, K, C y logs. Otro manda la línea I a 100 Hz.
-El puerto puede ser COMx, /dev/ttyACMx o socket://localhost:7777 para la PCB falsa.
+El puerto puede ser COMx o /dev/ttyACMx.
 Si el puerto se cae, reintenta abrirlo cada segundo.
 """
 import collections

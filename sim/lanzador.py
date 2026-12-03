@@ -1,20 +1,15 @@
 """Ventana de inicio. Se abre cuando simulador.py se llama sin argumentos.
 
-Deja elegir el modo, el puerto y las opciones, y si hace falta arranca la PCB falsa.
+Deja elegir el modo, el puerto y las opciones.
 Solo usa tkinter, que viene con Python en Windows.
 """
-import atexit
 import os
-import subprocess
-import sys
-import time
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 
 import yaml
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
-PUERTO_FALSA = 7777
 
 
 def listar_puertos():
@@ -23,17 +18,6 @@ def listar_puertos():
         return ['%s  %s' % (p.device, p.description) for p in sorted(list_ports.comports())]
     except Exception:
         return []
-
-
-def arrancar_pcb_falsa(asist):
-    cmd = [sys.executable, os.path.join(AQUI, 'pcb_falsa.py'), '--puerto', str(PUERTO_FALSA)]
-    if not asist:
-        cmd.append('--sin-asist')
-    flags = subprocess.CREATE_NEW_CONSOLE if os.name == 'nt' else 0
-    proc = subprocess.Popen(cmd, creationflags=flags)
-    atexit.register(proc.terminate)
-    time.sleep(0.5)  # tiempo para que abra el servidor
-    return proc
 
 
 def pedir_opciones(args):
@@ -52,8 +36,8 @@ def pedir_opciones(args):
     juego = tk.StringVar(value='libre' if args.libre else 'partido')
     con_ia = tk.BooleanVar(value=True)
     ver_logs = tk.BooleanVar(value=False)
-    asist = tk.BooleanVar(value=True)
     ok = {'valor': False}
+    ultimo_modo = {'valor': 'usb'}
 
     def baud_de_config():
         try:
@@ -65,7 +49,7 @@ def pedir_opciones(args):
     ttk.Label(marco, text='Modo').grid(row=0, column=0, sticky='w')
     fila_modo = ttk.Frame(marco)
     fila_modo.grid(row=0, column=1, columnspan=2, sticky='w')
-    for txt, val in (('PCB por USB', 'usb'), ('PCB falsa', 'falsa'), ('Teclado', 'teclado')):
+    for txt, val in (('Serial con la PCB', 'usb'), ('Mando por BLE', 'ble'), ('Teclado', 'teclado')):
         ttk.Radiobutton(fila_modo, text=txt, variable=modo, value=val,
                         command=lambda: actualizar_estado()).pack(side='left', padx=(0, 10))
 
@@ -73,7 +57,24 @@ def pedir_opciones(args):
     combo = ttk.Combobox(marco, textvariable=puerto, width=38)
     combo.grid(row=1, column=1, sticky='w')
 
+    def escanear():
+        boton_ref.configure(state='disabled', text='Buscando')
+        raiz.update()
+        try:
+            from enlace_ble import escanear as esc
+            lista = ['%s  %s' % (n or '(sin nombre)', a) for n, a in esc()]
+        except Exception as e:
+            messagebox.showerror('BLE', 'No se pudo escanear, %s' % e)
+            lista = []
+        combo['values'] = lista
+        if lista:
+            puerto.set(lista[0])
+        boton_ref.configure(state='normal', text='Actualizar')
+
     def refrescar():
+        if modo.get() == 'ble':
+            escanear()
+            return
         lista = listar_puertos()
         combo['values'] = lista
         if lista and not puerto.get():
@@ -112,17 +113,22 @@ def pedir_opciones(args):
     chk_ia.grid(row=6, column=1, sticky='w')
     chk_logs = ttk.Checkbutton(marco, text='Ver logs del robot en consola', variable=ver_logs)
     chk_logs.grid(row=7, column=1, sticky='w')
-    chk_asist = ttk.Checkbutton(marco, text='Asistencia de rumbo en la PCB falsa', variable=asist)
-    chk_asist.grid(row=8, column=1, sticky='w')
 
     def actualizar_estado():
         m = modo.get()
         usb = 'normal' if m == 'usb' else 'disabled'
-        combo.configure(state=usb)
-        boton_ref.configure(state=usb)
+        lista = 'normal' if m in ('usb', 'ble') else 'disabled'
+        if m != ultimo_modo['valor']:
+            # La lista de puertos y la de BLE no se mezclan
+            ultimo_modo['valor'] = m
+            puerto.set('')
+            combo['values'] = ()
+            if m == 'usb':
+                refrescar()
+        combo.configure(state=lista)
+        boton_ref.configure(state=lista)
         entrada_baud.configure(state=usb)
         chk_logs.configure(state='disabled' if m == 'teclado' else 'normal')
-        chk_asist.configure(state='normal' if m == 'falsa' else 'disabled')
         chk_ia.configure(state='disabled' if juego.get() == 'libre' else 'normal')
 
     def iniciar():
@@ -138,9 +144,13 @@ def pedir_opciones(args):
                 messagebox.showerror('Baudios', 'Los baudios deben ser un número entero.')
                 return
             args.puerto = p
-        elif m == 'falsa':
-            arrancar_pcb_falsa(asist.get())
-            args.puerto = 'socket://localhost:%d' % PUERTO_FALSA
+        elif m == 'ble':
+            txt = puerto.get().strip()
+            if not txt:
+                messagebox.showerror('Falta el mando', 'Pulsa Actualizar para buscar o escribe el nombre del mando.')
+                return
+            # La lista trae "nombre  dirección", separados por dos espacios
+            args.ble = txt.rsplit('  ', 1)[-1].strip()
         else:
             args.teclado = True
         if not os.path.isfile(config.get()):
@@ -155,7 +165,7 @@ def pedir_opciones(args):
         raiz.destroy()
 
     botones = ttk.Frame(marco)
-    botones.grid(row=9, column=0, columnspan=3, pady=(12, 0), sticky='e')
+    botones.grid(row=8, column=0, columnspan=3, pady=(12, 0), sticky='e')
     ttk.Button(botones, text='Salir', command=raiz.destroy).pack(side='right')
     ttk.Button(botones, text='Iniciar', command=iniciar).pack(side='right', padx=6)
     raiz.bind('<Return>', lambda e: iniciar())

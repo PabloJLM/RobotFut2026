@@ -34,6 +34,7 @@ balon:                     # pelota antiestrés genérica
 
 robot:
   lado: 0.20
+  modelo: modelo_robot.npz # malla del STEP, solo dibujo del jugador, ver convertir_step.py. Vacio usa cajas
   alto: 0.08
   masa: 1.2
   iz: null                 # inercia en Z en kg m2, null la calcula como caja uniforme

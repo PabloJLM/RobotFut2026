@@ -3,7 +3,7 @@
 Uso
   py simulador.py                                   abre la ventana de inicio
   py simulador.py --puerto COM5                     PCB real en modo robot_sim
-  py simulador.py --puerto socket://localhost:7777  PCB falsa, ver pcb_falsa.py
+  py simulador.py --ble Robofut                     mando real por BLE, nombre o dirección
   py simulador.py --teclado                         sin serial
 """
 import argparse
@@ -59,7 +59,11 @@ class Simulador(ShowBase):
 
         self.dt_f = 1.0 / cfg['sim']['physics_hz']
         self.mundo = Mundo(self.render, cfg, args.libre)
-        self.jugador = Robot(self.mundo, cfg, 'jugador', (0.15, 0.35, 0.9, 1))
+        ruta_modelo = os.path.join(AQUI, cfg['robot']['modelo']) if cfg['robot'].get('modelo') else None
+        if ruta_modelo and not os.path.isfile(ruta_modelo):
+            print('no existe %s, se dibuja el robot con cajas. Genéralo con convertir_step.py' % ruta_modelo)
+            ruta_modelo = None
+        self.jugador = Robot(self.mundo, cfg, 'jugador', (0.15, 0.35, 0.9, 1), ruta_modelo)
         # En modo libre no hay rival
         self.rival = None if args.libre else Robot(self.mundo, cfg, 'rival', (0.9, 0.2, 0.2, 1))
         self.balon = Balon(self.mundo, cfg)
@@ -78,9 +82,14 @@ class Simulador(ShowBase):
             self.enlace = Enlace(args.puerto, args.baud, cfg['enlace'], lambda: self.imu.linea,
                                  args.ver_logs)
 
+        self.ble = None
+        if args.ble:
+            from enlace_ble import EnlaceBle
+            self.ble = EnlaceBle(args.ble, args.ver_logs)
+
         # Estado del jugador para el HUD, mismo formato que la línea S
         self.s = dict(seq=0, mv_l=0, mv_r=0, flags=0, level=0)
-        self.mando = MandoVirtual(cfg['teclado']) if args.teclado else None
+        self.mando = MandoVirtual(cfg['teclado']) if (args.teclado or args.ble) else None
         self.mv_rival = (0.0, 0.0)
         self.t_sim = 0.0
         self.acum = 0.0
@@ -99,6 +108,8 @@ class Simulador(ShowBase):
     def salir(self):
         if self.enlace:
             self.enlace.cerrar()
+        if self.ble:
+            self.ble.cerrar()
         sys.exit(0)
 
     def alternar_pausa(self):
@@ -115,17 +126,27 @@ class Simulador(ShowBase):
 
     # Órdenes del jugador
     def mando_teclado(self, dt):
-        mw = self.mouseWatcherNode
-        abajo = mw.isButtonDown
-        y = (abajo(KeyboardButton.up()) or abajo(KeyboardButton.asciiKey('w'))) - \
-            (abajo(KeyboardButton.down()) or abajo(KeyboardButton.asciiKey('s')))
-        x = (abajo(KeyboardButton.right()) or abajo(KeyboardButton.asciiKey('d'))) - \
-            (abajo(KeyboardButton.left()) or abajo(KeyboardButton.asciiKey('a')))
-        # J es UP y K es DOWN del mando real
-        up = abajo(KeyboardButton.asciiKey('j'))
-        down = abajo(KeyboardButton.asciiKey('k'))
+        if self.ble:
+            # Mando real por BLE. Sin datos recientes se comporta como joystick al centro y sin botones
+            m_ble, edad = self.ble.ultimo_m()
+            if m_ble is None or edad > self.cfg['enlace']['timeout_s']:
+                x = y = 0
+                up = down = False
+            else:
+                x, y, up, down = m_ble['x'], m_ble['y'], m_ble['up'], m_ble['down']
+        else:
+            mw = self.mouseWatcherNode
+            abajo = mw.isButtonDown
+            y = (abajo(KeyboardButton.up()) or abajo(KeyboardButton.asciiKey('w'))) - \
+                (abajo(KeyboardButton.down()) or abajo(KeyboardButton.asciiKey('s')))
+            x = (abajo(KeyboardButton.right()) or abajo(KeyboardButton.asciiKey('d'))) - \
+                (abajo(KeyboardButton.left()) or abajo(KeyboardButton.asciiKey('a')))
+            x, y = x * 127, y * 127
+            # J es UP y K es DOWN del mando real
+            up = abajo(KeyboardButton.asciiKey('j')) or abajo(KeyboardButton.space())
+            down = abajo(KeyboardButton.asciiKey('k'))
         m = self.mando
-        mv_l, mv_r, golpe, cal = m.actualizar(dt, up, down, x * 127, y * 127, self.imu)
+        mv_l, mv_r, golpe, cal = m.actualizar(dt, up, down, x, y, self.imu)
         if golpe:
             self.jugador.pateador.golpe(golpe)
         if cal:
@@ -165,7 +186,7 @@ class Simulador(ShowBase):
 
     def tarea(self, task):
         dt = min(ClockObject.getGlobalClock().getDt(), 0.1)
-        mv_j = self.mando_teclado(dt) if self.args.teclado else self.mando_serial()
+        mv_j = self.mando_teclado(dt) if self.mando else self.mando_serial()
 
         pb = self.balon.np.getPos()
         corre = self.partido.actualizar(0.0 if self.pausa else dt, pb.x, pb.y, self.balon.r)
@@ -229,6 +250,15 @@ class Simulador(ShowBase):
             lineas.append(txt)
             lineas.append('perdidas %d   malas %d' % (e.n_perdidas, e.n_malas))
             logs = '\n'.join(e.logs)
+        elif self.ble:
+            b = self.ble
+            if not b.abierto:
+                txt = 'BLE %s, %s %s' % (self.args.ble, b.estado, b.error[:40])
+            else:
+                txt = 'BLE %s  %.0f Hz' % (self.args.ble, b.hz_m)
+            lineas.append(txt)
+            lineas.append('perdidas %d   malas %d' % (b.n_perdidas, b.n_malas))
+            logs = ''
         else:
             lineas.append('modo teclado')
             logs = ''
@@ -237,18 +267,22 @@ class Simulador(ShowBase):
             ayuda = 'E estadisticas   V vista   P pausa   R reinicia posiciones   N goles a cero   Esc salir'
         else:
             ayuda = 'E estadisticas   V vista   P pausa   R saque   N partido nuevo   Esc salir'
-        if self.args.teclado:
-            ayuda = ('Flechas o WASD joystick   J boton UP golpe   K boton DOWN nivel   '
+        if self.ble:
+            ayuda = 'Mando real por BLE, UP y DOWN juntos 1 s menu\n' + ayuda
+        elif self.args.teclado:
+            ayuda = ('Flechas o WASD joystick   J o Espacio boton UP golpe   K boton DOWN nivel   '
                      'J y K juntos 1 s menu\n' + ayuda)
         mando = self.mando.texto(self.imu) if self.mando else ''
         self.hud.poner('\n'.join(lineas), self.partido.texto(), aviso, logs, ayuda,
-                       ClockObject.getGlobalClock().getAverageFrameRate(), mando)
+                       ClockObject.getGlobalClock().getAverageFrameRate(), mando,
+                       bool(self.mando and self.mando.menu))
 
 
 def main():
     ap = argparse.ArgumentParser(description='Simulador Robofut 2026')
-    ap.add_argument('--puerto', help='COMx, /dev/ttyACMx o socket://localhost:7777')
+    ap.add_argument('--puerto', help='COMx o /dev/ttyACMx de la PCB en robot_sim')
     ap.add_argument('--baud', type=int, default=None)
+    ap.add_argument('--ble', help='nombre o dirección del mando real por BLE')
     ap.add_argument('--teclado', action='store_true', help='modo sin serial')
     ap.add_argument('--config', default=os.path.join(AQUI, 'config.yaml'))
     ap.add_argument('--vista', choices=('orbital', 'planta'), default='orbital',
@@ -258,7 +292,7 @@ def main():
     ap.add_argument('--sin-ia', action='store_true', help='rival quieto')
     ap.add_argument('--ver-logs', action='store_true', help='imprime en consola los logs # del robot')
     args = ap.parse_args()
-    if not args.puerto and not args.teclado:
+    if not args.puerto and not args.teclado and not args.ble:
         # Sin argumentos se abre la ventana de inicio
         from lanzador import pedir_opciones
         if not pedir_opciones(args):

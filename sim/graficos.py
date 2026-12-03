@@ -1,6 +1,8 @@
 """Geometría procedural, cámara y HUD. Sin modelos externos."""
 import math
+import os
 
+import numpy as np
 from panda3d.core import (GeomVertexFormat, GeomVertexData, GeomVertexWriter, GeomTriangles,
                           Geom, GeomNode, NodePath, LineSegs, TextNode, Point3,
                           OrthographicLens)
@@ -126,6 +128,57 @@ def dibujar_cancha(render, c, libre=False):
     render.attachNewNode(ls.create())
 
 
+def malla_npz(nombre, v, f, color):
+    """Malla con sombreado plano a partir de vértices y triángulos de numpy."""
+    tri = v[f]                                   # (n, 3, 3)
+    n = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+    verts = [(tuple(tri[i, j]), tuple(n[i]), color) for i in range(len(f)) for j in range(3)]
+    nodo = _malla(nombre, verts, [(3 * i, 3 * i + 1, 3 * i + 2) for i in range(len(f))])
+    nodo.setTwoSided(True)
+    return nodo
+
+
+def geometria_paleta(paleta_v):
+    """Datos de la paleta del STEP en el marco del robot, con Z desde el piso.
+
+    El eje es horizontal a lo ancho del robot, por los dos pasadores que trae el STEP a los
+    lados. Devuelve el pivote (x, z), los extremos de la paleta a lo largo de su alto respecto
+    al pivote (h0, h1), el grueso y el ancho.
+    """
+    pasadores = paleta_v[np.abs(paleta_v[:, 1]) > 0.047]
+    px = float(pasadores[:, 0].min() + pasadores[:, 0].max()) / 2
+    pz = float(pasadores[:, 2].min() + pasadores[:, 2].max()) / 2
+    h0, h1 = float(paleta_v[:, 2].min()) - pz, float(paleta_v[:, 2].max()) - pz
+    grueso = float(paleta_v[:, 0].max() - paleta_v[:, 0].min())
+    ancho = float(paleta_v[:, 1].max() - paleta_v[:, 1].min())
+    return px, pz, h0, h1, grueso, ancho
+
+
+def modelo_step(np_robot, robot, ruta, color):
+    """Dibuja el robot con la malla de convertir_step.py y devuelve el nodo que gira con la paleta.
+
+    La malla trae el centro del robot en X=0 y el piso en Z=0, así que se baja z0.
+    La paleta cuelga de un nodo en su pivote, y robot.actualizar_visual le da el giro.
+    """
+    d = np.load(ruta)
+    colores = {'carroceria': color, 'electronica': (0.05, 0.35, 0.15, 1),
+               'paleta': (0.75, 0.75, 0.8, 1)}
+    raiz = np_robot.attachNewNode('modelo')
+    raiz.setZ(-robot.z0)
+    px, pz = geometria_paleta(d['paleta_v'])[:2]
+    pivote = raiz.attachNewNode('pivote_paleta')
+    pivote.setPos(px, 0, pz)
+    for nombre, c in colores.items():
+        m = malla_npz(nombre, d[nombre + '_v'], d[nombre + '_f'], c)
+        if nombre == 'paleta':
+            m.reparentTo(pivote)
+            m.setPos(-px, 0, -pz)
+        else:
+            m.reparentTo(raiz)
+    return pivote
+
+
 def modelo_robot(np, robot, cfg, color):
     """Dibuja el robot como hijo de np y devuelve el nodo de la placa del yugo."""
     l, h = robot.lado, robot.alto
@@ -159,7 +212,7 @@ class Camara:
         self.base = base
         self.h = -90.0
         self.p = 40.0
-        self.d = 4.6 if libre else 2.0
+        self.d = 4.2 if libre else 2.1
         self.planta = vista == 'planta'
         self.k_planta = 1.0      # zoom de la planta
         self.arrastre = None
@@ -167,11 +220,11 @@ class Camara:
         # Área que debe caber en la planta, cancha con porterías y un margen
         if libre:
             # En libre la planta muestra todo el mapa
-            self.ancho_planta = c['libre_largo'] + 0.7
-            self.alto_planta = c['libre_ancho'] + 0.2
+            self.ancho_planta = c['libre_largo'] + 0.2
+            self.alto_planta = c['libre_ancho'] + 0.1
         else:
-            self.ancho_planta = c['largo'] + 2 * c['porteria_fondo'] + 0.4  # margen para el marcador
-            self.alto_planta = c['ancho'] + 0.2
+            self.ancho_planta = c['largo'] + 2 * c['porteria_fondo'] + 0.1
+            self.alto_planta = c['ancho'] + 0.1
         self.lente_persp = base.camLens
         self.lente_persp.setFov(50)
         self.lente_persp.setNearFar(0.05, 50)
@@ -230,7 +283,7 @@ class Camara:
 
 
 class Hud:
-    """Marcador, avisos y fps siempre visibles. Estadísticas y logs solo si se piden con E."""
+    """Marcador, avisos y ayuda de teclas siempre visibles. Estadísticas, logs, fps y panel del mando salen con E."""
 
     def __init__(self, base):
         self.ver_stats = False
@@ -252,11 +305,15 @@ class Hud:
     def alternar(self):
         self.ver_stats = not self.ver_stats
 
-    def poner(self, izq, centro, aviso, logs, ayuda, fps, mando=''):
+    def poner(self, izq, centro, aviso, logs, ayuda, fps, mando='', menu=False):
+        fps_txt = '%.0f fps' % fps
         if not self.ver_stats:
-            izq = logs = ''
+            # Quedan marcador, avisos y ayuda. El panel del mando sale si está el menú abierto
+            izq = logs = fps_txt = ''
+            if not menu:
+                mando = ''
         for obj, txt in ((self.izq, izq), (self.centro, centro), (self.aviso, aviso),
-                         (self.logs, logs), (self.ayuda, ayuda), (self.fps, '%.0f fps' % fps),
+                         (self.logs, logs), (self.ayuda, ayuda), (self.fps, fps_txt),
                          (self.mando, mando)):
             if obj.getText() != txt:
                 obj.setText(txt)

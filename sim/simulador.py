@@ -4,6 +4,7 @@ Uso
   py simulador.py                                   abre la ventana de inicio
   py simulador.py --puerto COM5                     PCB real en modo robot_sim
   py simulador.py --ble Robofut                     mando real por BLE, nombre o dirección
+  py simulador.py --xbox                            control de Xbox
   py simulador.py --teclado                         sin serial
 """
 import argparse
@@ -26,10 +27,10 @@ from panda3d.core import (ClockObject, KeyboardButton, AntialiasAttrib, AmbientL
 
 from fisica import Mundo, Robot, Balon  # noqa: E402
 from imu_sim import ImuSim  # noqa: E402
-from ia import Ia  # noqa: E402
-from partido import Partido, Practica  # noqa: E402
+from partido import Practica  # noqa: E402
 from graficos import Camara, Hud  # noqa: E402
 from mando_virtual import MandoVirtual  # noqa: E402
+from xbox import Xbox  # noqa: E402
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 
@@ -58,23 +59,15 @@ class Simulador(ShowBase):
         self.render.setLight(np_sol)
 
         self.dt_f = 1.0 / cfg['sim']['physics_hz']
-        self.mundo = Mundo(self.render, cfg, args.libre)
+        self.mundo = Mundo(self.render, cfg, True)
         ruta_modelo = os.path.join(AQUI, cfg['robot']['modelo']) if cfg['robot'].get('modelo') else None
         if ruta_modelo and not os.path.isfile(ruta_modelo):
             print('no existe %s, se dibuja el robot con cajas. Genéralo con convertir_step.py' % ruta_modelo)
             ruta_modelo = None
         self.jugador = Robot(self.mundo, cfg, 'jugador', (0.15, 0.35, 0.9, 1), ruta_modelo)
-        # En modo libre no hay rival
-        self.rival = None if args.libre else Robot(self.mundo, cfg, 'rival', (0.9, 0.2, 0.2, 1))
         self.balon = Balon(self.mundo, cfg)
         self.imu = ImuSim(cfg['imu'])
-        self.ia = None
-        if self.rival and cfg['ia']['activa'] and not args.sin_ia:
-            self.ia = Ia(cfg['ia'], cfg['robot'], cfg['cancha'], self.balon.r)
-        if args.libre:
-            self.partido = Practica(cfg['cancha'])
-        else:
-            self.partido = Partido(dict(cfg['partido'], largo=cfg['cancha']['largo']))
+        self.partido = Practica(cfg['cancha'])
 
         self.enlace = None
         if args.puerto:
@@ -89,14 +82,14 @@ class Simulador(ShowBase):
 
         # Estado del jugador para el HUD, mismo formato que la línea S
         self.s = dict(seq=0, mv_l=0, mv_r=0, flags=0, level=0)
-        self.mando = MandoVirtual(cfg['teclado']) if (args.teclado or args.ble) else None
-        self.mv_rival = (0.0, 0.0)
+        self.xbox = Xbox(self, cfg['xbox']) if args.xbox else None
+        self.mando = MandoVirtual(cfg['teclado']) if (args.teclado or args.ble or args.xbox) else None
         self.t_sim = 0.0
         self.acum = 0.0
         self.pausa = False
         self.v_prev = Vec3(0)
 
-        self.camara = Camara(self, cfg, args.vista, args.libre)
+        self.camara = Camara(self, cfg, args.vista, True)
         self.hud = Hud(self)
         self.accept('escape', self.salir)
         self.accept('p', self.alternar_pausa)
@@ -117,16 +110,16 @@ class Simulador(ShowBase):
 
     def reset_posiciones(self):
         lj = self.partido.lado_j
-        x = self.cfg['partido']['x_saque']
+        x = self.cfg['salida']['x_inicio']
         self.jugador.colocar(lj * x, 0, 0 if lj < 0 else 180)
-        if self.rival:
-            self.rival.colocar(-lj * x, 0, 180 if lj < 0 else 0)
         self.balon.colocar(0, 0)
         self.v_prev = Vec3(0)
 
     # Órdenes del jugador
     def mando_teclado(self, dt):
-        if self.ble:
+        if self.xbox:
+            x, y, up, down = self.xbox.leer()
+        elif self.ble:
             # Mando real por BLE. Sin datos recientes se comporta como joystick al centro y sin botones
             m_ble, edad = self.ble.ultimo_m()
             if m_ble is None or edad > self.cfg['enlace']['timeout_s']:
@@ -148,7 +141,8 @@ class Simulador(ShowBase):
         m = self.mando
         mv_l, mv_r, golpe, cal = m.actualizar(dt, up, down, x, y, self.imu)
         if golpe:
-            self.jugador.pateador.golpe(golpe)
+            # En teclado y BLE, UP enciende la paleta y no se apaga hasta volver a pulsarlo
+            self.jugador.pateador.alternar()
         if cal:
             self.imu.calibrar()
         self.s = dict(seq=0, mv_l=int(mv_l), mv_r=int(mv_r), flags=m.flags(), level=m.nivel)
@@ -171,12 +165,8 @@ class Simulador(ShowBase):
     # Bucle
     def paso_fisica(self, dt, mv_j):
         self.jugador.paso(dt, *mv_j)
-        if self.rival:
-            self.rival.paso(dt, *self.mv_rival)
         self.balon.paso(dt)
         self.jugador.contacto_placa(self.balon)
-        if self.rival:
-            self.rival.contacto_placa(self.balon)
         self.mundo.paso(dt)
         v = self.jugador.nodo.getLinearVelocity()
         a = (v - self.v_prev) / dt
@@ -200,12 +190,6 @@ class Simulador(ShowBase):
             self.balon.colocar(0, 0 if math.hypot(px, py) > 0.2 else (0.3 if py < 0 else -0.3))
 
         if corre and not self.pausa:
-            if self.ia:
-                ml, mr, tk = self.ia.control(self.rival, self.balon,
-                                             self.partido.x_meta(rival=True), self.t_sim, dt)
-                self.mv_rival = (ml, mr)
-                if tk:
-                    self.rival.pateador.golpe(tk)
             self.acum += dt
             n = 0
             while self.acum >= self.dt_f and n < 200:
@@ -218,8 +202,6 @@ class Simulador(ShowBase):
             self.imu.paso(dt, 0.0, 0.0, 0.0, self.jugador.psi())
 
         self.jugador.actualizar_visual()
-        if self.rival:
-            self.rival.actualizar_visual()
         self.camara.actualizar(self.partido.lado_j)
         self.actualizar_hud()
         return task.cont
@@ -250,6 +232,9 @@ class Simulador(ShowBase):
             lineas.append(txt)
             lineas.append('perdidas %d   malas %d' % (e.n_perdidas, e.n_malas))
             logs = '\n'.join(e.logs)
+        elif self.xbox:
+            lineas.append('control Xbox %s' % ('conectado' if self.xbox.conectado() else 'sin conectar'))
+            logs = ''
         elif self.ble:
             b = self.ble
             if not b.abierto:
@@ -263,14 +248,14 @@ class Simulador(ShowBase):
             lineas.append('modo teclado')
             logs = ''
         aviso = 'PAUSA' if self.pausa else self.partido.aviso
-        if self.args.libre:
-            ayuda = 'E estadisticas   V vista   P pausa   R reinicia posiciones   N goles a cero   Esc salir'
-        else:
-            ayuda = 'E estadisticas   V vista   P pausa   R saque   N partido nuevo   Esc salir'
-        if self.ble:
+        ayuda = 'E estadisticas   V vista   P pausa   R reinicia posiciones   N goles a cero   Esc salir'
+        if self.xbox:
+            ayuda = ('Xbox  stick izquierdo o cruceta joystick   A o RB boton UP enciende y apaga la paleta   '
+                     'B o LB boton DOWN nivel   Start 1 s menu\n' + ayuda)
+        elif self.ble:
             ayuda = 'Mando real por BLE, UP y DOWN juntos 1 s menu\n' + ayuda
         elif self.args.teclado:
-            ayuda = ('Flechas o WASD joystick   J o Espacio boton UP golpe   K boton DOWN nivel   '
+            ayuda = ('Flechas o WASD joystick   J o Espacio boton UP enciende y apaga la paleta   K boton DOWN nivel   '
                      'J y K juntos 1 s menu\n' + ayuda)
         mando = self.mando.texto(self.imu) if self.mando else ''
         self.hud.poner('\n'.join(lineas), self.partido.texto(), aviso, logs, ayuda,
@@ -283,16 +268,14 @@ def main():
     ap.add_argument('--puerto', help='COMx o /dev/ttyACMx de la PCB en robot_sim')
     ap.add_argument('--baud', type=int, default=None)
     ap.add_argument('--ble', help='nombre o dirección del mando real por BLE')
+    ap.add_argument('--xbox', action='store_true', help='control de Xbox')
     ap.add_argument('--teclado', action='store_true', help='modo sin serial')
     ap.add_argument('--config', default=os.path.join(AQUI, 'config.yaml'))
     ap.add_argument('--vista', choices=('orbital', 'planta'), default='orbital',
                     help='vista inicial, la tecla V alterna')
-    ap.add_argument('--libre', action='store_true',
-                    help='modo libre sin barrera ni rival, con una portería para practicar tiros')
-    ap.add_argument('--sin-ia', action='store_true', help='rival quieto')
     ap.add_argument('--ver-logs', action='store_true', help='imprime en consola los logs # del robot')
     args = ap.parse_args()
-    if not args.puerto and not args.teclado and not args.ble:
+    if not (args.puerto or args.teclado or args.ble or args.xbox):
         # Sin argumentos se abre la ventana de inicio
         from lanzador import pedir_opciones
         if not pedir_opciones(args):

@@ -164,6 +164,10 @@ class Pateador:
         self.t_rest = min(max(t_ms, 0) / 1000, self.t_max)
         return self.t_rest > 0
 
+    def alternar(self):
+        """Motor encendido hasta el siguiente llamado, sin límite de tiempo. Al apagar frena."""
+        self.t_rest = 0.0 if self.activo() else float('inf')
+
     def paso(self, dt):
         if self.t_rest > 0:
             self.w += (self.w_nom - self.w) * min(1.0, dt / self.tau)

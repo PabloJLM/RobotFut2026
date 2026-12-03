@@ -28,16 +28,14 @@ def pedir_opciones(args):
     marco = ttk.Frame(raiz, padding=14)
     marco.grid()
 
-    modo = tk.StringVar(value='usb')
+    modo = tk.StringVar(value='teclado')
     puerto = tk.StringVar()
     baud = tk.StringVar()
     config = tk.StringVar(value=args.config)
     vista = tk.StringVar(value=args.vista)
-    juego = tk.StringVar(value='libre' if args.libre else 'partido')
-    con_ia = tk.BooleanVar(value=True)
     ver_logs = tk.BooleanVar(value=False)
     ok = {'valor': False}
-    ultimo_modo = {'valor': 'usb'}
+    ultimo_modo = {'valor': 'teclado'}
 
     def baud_de_config():
         try:
@@ -49,7 +47,7 @@ def pedir_opciones(args):
     ttk.Label(marco, text='Modo').grid(row=0, column=0, sticky='w')
     fila_modo = ttk.Frame(marco)
     fila_modo.grid(row=0, column=1, columnspan=2, sticky='w')
-    for txt, val in (('Serial con la PCB', 'usb'), ('Mando por BLE', 'ble'), ('Teclado', 'teclado')):
+    for txt, val in (('Teclado', 'teclado'), ('Xbox', 'xbox'), ('Mando ESP-NOW, PCB por USB', 'usb'), ('Mando por BLE', 'ble')):
         ttk.Radiobutton(fila_modo, text=txt, variable=modo, value=val,
                         command=lambda: actualizar_estado()).pack(side='left', padx=(0, 10))
 
@@ -102,17 +100,8 @@ def pedir_opciones(args):
     for txt, val in (('3D orbital', 'orbital'), ('Planta desde arriba', 'planta')):
         ttk.Radiobutton(fila_vista, text=txt, variable=vista, value=val).pack(side='left', padx=(0, 10))
 
-    ttk.Label(marco, text='Juego').grid(row=5, column=0, sticky='w', pady=4)
-    fila_juego = ttk.Frame(marco)
-    fila_juego.grid(row=5, column=1, columnspan=2, sticky='w')
-    for txt, val in (('Partido', 'partido'), ('Libre, practicar tiros', 'libre')):
-        ttk.Radiobutton(fila_juego, text=txt, variable=juego, value=val,
-                        command=lambda: actualizar_estado()).pack(side='left', padx=(0, 10))
-
-    chk_ia = ttk.Checkbutton(marco, text='Rival con IA', variable=con_ia)
-    chk_ia.grid(row=6, column=1, sticky='w')
     chk_logs = ttk.Checkbutton(marco, text='Ver logs del robot en consola', variable=ver_logs)
-    chk_logs.grid(row=7, column=1, sticky='w')
+    chk_logs.grid(row=5, column=1, sticky='w')
 
     def actualizar_estado():
         m = modo.get()
@@ -128,8 +117,7 @@ def pedir_opciones(args):
         combo.configure(state=lista)
         boton_ref.configure(state=lista)
         entrada_baud.configure(state=usb)
-        chk_logs.configure(state='disabled' if m == 'teclado' else 'normal')
-        chk_ia.configure(state='disabled' if juego.get() == 'libre' else 'normal')
+        chk_logs.configure(state='normal' if m in ('usb', 'ble') else 'disabled')
 
     def iniciar():
         m = modo.get()
@@ -151,6 +139,8 @@ def pedir_opciones(args):
                 return
             # La lista trae "nombre  dirección", separados por dos espacios
             args.ble = txt.rsplit('  ', 1)[-1].strip()
+        elif m == 'xbox':
+            args.xbox = True
         else:
             args.teclado = True
         if not os.path.isfile(config.get()):
@@ -158,14 +148,12 @@ def pedir_opciones(args):
             return
         args.config = config.get()
         args.vista = vista.get()
-        args.libre = juego.get() == 'libre'
-        args.sin_ia = not con_ia.get()
         args.ver_logs = ver_logs.get()
         ok['valor'] = True
         raiz.destroy()
 
     botones = ttk.Frame(marco)
-    botones.grid(row=8, column=0, columnspan=3, pady=(12, 0), sticky='e')
+    botones.grid(row=6, column=0, columnspan=3, pady=(12, 0), sticky='e')
     ttk.Button(botones, text='Salir', command=raiz.destroy).pack(side='right')
     ttk.Button(botones, text='Iniciar', command=iniciar).pack(side='right', padx=6)
     raiz.bind('<Return>', lambda e: iniciar())

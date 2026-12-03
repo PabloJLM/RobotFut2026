@@ -96,18 +96,9 @@ teclado:                   # modo sin serial, mando virtual como el real
   e_rev_on: 100.0          # grados
   e_rev_off: 80.0
 
-ia:
-  activa: true
-  mv_max: 650
-  kv: 3000                 # mv por metro de distancia al objetivo
-  kw: 900                  # mv por radian de error de rumbo
-  t_kick_ms: 250
-  espera_kick_s: 1.0
+xbox:
+  zona_muerta: 0.15
+  invertir_y: false        # true si arriba en el stick da Y negativa
 
-partido:
-  t_tiempo: 120            # dos tiempos de 2 minutos
-  t_pausa_gol: 2.0
-  t_medio: 3.0
-  t_muerto: 5.0            # balón sin salir de un círculo de r_muerto en este tiempo, saque al centro. 0 lo apaga
-  r_muerto: 0.12
-  x_saque: 0.45            # distancia al centro de cada robot en el saque
+salida:
+  x_inicio: 0.45           # distancia del robot al centro al arrancar y con R

@@ -17,11 +17,11 @@ Lo más simple es correr el archivo sin argumentos, o darle doble clic.
 py simulador.py
 ```
 
-Se abre una ventana de inicio para elegir el modo, serial con la PCB, mando por BLE o teclado, el puerto de una lista, los baudios, la vista inicial, partido o modo libre y las opciones.
+Se abre una ventana de inicio para elegir el modo, teclado, Xbox, mando ESP-NOW con la PCB por USB o mando por BLE, el puerto de una lista, los baudios, la vista inicial y las opciones.
 
 También se puede llamar con argumentos y entonces no aparece la ventana.
 
-Serial con la PCB real, con el firmware en robot_sim.
+Mando por ESP-NOW. El mando real habla ESP-NOW con la PCB y la PCB, con el firmware en robot_sim, se conecta a la PC por USB serial.
 
 ```
 py simulador.py --puerto COM5
@@ -33,19 +33,27 @@ Mando real por BLE, directo a la PC, sin PCB. Se pasa el nombre o la dirección 
 py simulador.py --ble Robofut
 ```
 
+Control de Xbox, o cualquier gamepad que Windows reconozca. Se puede conectar con la ventana ya abierta.
+
+```
+py simulador.py --xbox
+```
+
+El stick izquierdo o la cruceta son el joystick, A o RB son UP, B o LB son DOWN y mantener Start 1 s abre o cierra el menú. Corre la misma lógica que el modo teclado. Si el stick da el avance al revés, pon `invertir_y: true` en la sección xbox de config.yaml, y ahí mismo está la zona muerta.
+
 Solo teclado, sin serial.
 
 ```
 py simulador.py --teclado
 ```
 
-Opciones. `--baud` cambia los 115200 por defecto, `--vista planta` arranca con la vista desde arriba, `--libre` abre el modo libre, `--sin-ia` deja quieto al rival, `--ver-logs` imprime en consola las líneas # del robot, `--config` usa otro archivo de parámetros.
+Opciones. `--baud` cambia los 115200 por defecto, `--vista planta` arranca con la vista desde arriba, `--ver-logs` imprime en consola las líneas # del robot, `--config` usa otro archivo de parámetros.
 
-Teclas. La pantalla arranca limpia, con el marcador, los avisos y la ayuda de teclas abajo. E muestra u oculta las estadísticas, los logs del robot, los fps y el panel del mando, que sale solo mientras el menú está abierto. V alterna la vista 3D orbital y la planta ortogonal desde arriba, que deja la cancha vertical con la portería propia abajo y gira en el medio tiempo, arrastrar con el botón izquierdo gira la orbital, la rueda acerca o aleja, P pausa, R saque al centro, N partido nuevo, Esc sale. En modo teclado hay un mando virtual con los mismos botones que el real. Flechas o WASD son el joystick, J es UP y K es DOWN. UP da el golpe, DOWN al soltar cambia el nivel de velocidad, y UP con DOWN juntos 1 s entran o salen del menú. En el menú el robot queda quieto, el joystick arriba y abajo mueve el cursor y a los lados ajusta, UP corto pasa a la siguiente opción y DOWN corto la cambia o la ejecuta. Las opciones son t_kick, nivel, asistencia, control relativo o de cancha y calibrar IMU. La mezcla, la rampa, los niveles y el control de cancha copian el firmware del robot, con sus constantes en la sección teclado de config.yaml. El panel del mando muestra el menú o el estado.
+Teclas. La pantalla arranca limpia, con el marcador, los avisos y la ayuda de teclas abajo. E muestra u oculta las estadísticas, los logs del robot, los fps y el panel del mando, que sale solo mientras el menú está abierto. V alterna la vista 3D orbital y la planta ortogonal desde arriba, que deja la cancha vertical con la portería propia abajo y gira en el medio tiempo, arrastrar con el botón izquierdo gira la orbital, la rueda acerca o aleja, P pausa, R reinicia posiciones, N goles a cero, Esc sale. En modo teclado hay un mando virtual con los mismos botones que el real. Flechas o WASD son el joystick, J es UP y K es DOWN. UP enciende la paleta y no se apaga hasta volver a pulsarlo, DOWN al soltar cambia el nivel de velocidad, y UP con DOWN juntos 1 s entran o salen del menú. En el menú el robot queda quieto, el joystick arriba y abajo mueve el cursor y a los lados ajusta, UP corto pasa a la siguiente opción y DOWN corto la cambia o la ejecuta. Las opciones son t_kick, nivel, asistencia, control relativo o de cancha y calibrar IMU. La mezcla, la rampa, los niveles y el control de cancha copian el firmware del robot, con sus constantes en la sección teclado de config.yaml. El panel del mando muestra el menú o el estado.
 
-## Modo libre
+## Campo libre
 
-Para aprender a manejar y practicar tiros. No hay rival ni reloj, solo la portería de enfrente. La barrera de la cancha no está, la pared va en el borde del mapa, de libre_largo por libre_ancho en config.yaml, 4 por 2.5 m por defecto. Las dos vistas muestran el mapa completo. Cuenta los goles y tras cada gol el balón vuelve al centro con el robot donde quedó. R reinicia posiciones y N pone los goles en cero.
+Es el único modo, para aprender a manejar y practicar tiros. No hay rival ni reloj, solo la portería de enfrente. La barrera de la cancha no está, la pared va en el borde del mapa, de libre_largo por libre_ancho en config.yaml, 4 por 2.5 m por defecto. Las dos vistas muestran el mapa completo. Cuenta los goles y tras cada gol el balón vuelve al centro con el robot donde quedó. R reinicia posiciones y N pone los goles en cero.
 
 ## Modelo 3D del jugador
 
@@ -70,9 +78,9 @@ seq de 0 a 255, x e y de -127 a 127, btn con bit0 UP y bit1 DOWN. Sin líneas po
 - mando_virtual.py, botones, menú y lógica del robot en modo teclado.
 - enlace.py, serial con la PCB.
 - enlace_ble.py, BLE con el mando real.
+- xbox.py, control de Xbox.
 - convertir_step.py, genera modelo_robot.npz desde el STEP.
-- ia.py, rival.
-- partido.py, marcador, tiempos y tiempo muerto.
+- partido.py, goles del campo libre.
 - graficos.py, geometría, cámara y textos.
 - config.yaml, todos los parámetros físicos.
 
@@ -90,7 +98,6 @@ IMU. Integra el yaw con el gz medido, con sesgo y ruido configurables. Al arranc
 
 Enlace. Las líneas I salen a 100 Hz en un hilo aparte. Si no llega una línea S válida en timeout_s, el robot virtual se detiene. Si el puerto se cae, reintenta cada segundo.
 
-Partido. Dos tiempos de 2 minutos con cambio de cancha. Gol cuando el balón cruza completo la línea. Tiempo muerto si el balón no sale de un círculo de r_muerto en t_muerto, con saque al centro. Sin sanciones.
 
 ## Ajuste
 
